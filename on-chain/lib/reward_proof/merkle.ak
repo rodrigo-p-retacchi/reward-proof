@@ -13,7 +13,7 @@ pub fn leaf_hash(
   expect bytearray.length(pkh) == 28
   expect bytearray.length(skh) == 28
   let payload = bytearray.from_int_big_endian(index, 8)
-    |> bytearray.concat(pkh, _)
+    |> bytearray.concat(pkh)
     |> bytearray.concat(skh)
     |> bytearray.concat(bytearray.from_int_big_endian(amount, 16))
   blake2b_256(bytearray.concat(#"00", payload))

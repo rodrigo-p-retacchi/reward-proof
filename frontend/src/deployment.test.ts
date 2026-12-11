@@ -24,6 +24,13 @@ describe("parseDeployment", () => {
     expect(parsed.attribution.events![0]!.mints[0]!.qty).toBe(5n);
   });
 
+  it("parses an optional quorum and checks its threshold", () => {
+    const signers = ["aa".repeat(28), "bb".repeat(28), "cc".repeat(28)];
+    expect(parseDeployment({ ...valid, quorum: { threshold: 2, signers } }).quorum).toEqual({ threshold: 2, signers });
+    expect(() => parseDeployment({ ...valid, quorum: { threshold: 4, signers } })).toThrow("quorum.threshold");
+    expect(() => parseDeployment({ ...valid, quorum: { threshold: 1, signers: ["x"] } })).toThrow("quorum.signers");
+  });
+
   it("names the field that is wrong", () => {
     expect(() => parseDeployment({ ...valid, campaignId: "x" })).toThrow("campaignId");
     expect(() => parseDeployment({ ...valid, attribution: { ...valid.attribution, budget: 5 } })).toThrow(

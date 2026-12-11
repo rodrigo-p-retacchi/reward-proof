@@ -1,6 +1,7 @@
 export * from "./contract.js";
 export * from "./settings.js";
 export * from "./campaign.js";
+export * from "./quorum.js";
 export * from "./merkle.js";
 export { attribute, type AttributionOptions, type Holder, type LpEvent } from "./attribution.js";
 export * from "./chain-attribution.js";

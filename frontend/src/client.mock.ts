@@ -45,6 +45,7 @@ export class MockCampaignClient implements CampaignClient {
     await this.delay();
     return {
       campaign: { ...this.campaign },
+      operator: { kind: "key", hash: this.campaign.sponsor, threshold: null, signers: null },
       total: this.options.rows?.reduce((sum, row) => sum + row.amount, 0n) ?? null,
       rewards: (this.options.rows ?? []).map((row) => ({ ...row, claimed: row.claimed || this.isClaimed(row.index) })),
       activity: [],

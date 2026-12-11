@@ -4,6 +4,19 @@ Incentive campaigns on Cardano where every payout can be checked.
 
 ## How it works
 
+```mermaid
+stateDiagram-v2
+    [*] --> Funded: sponsor creates and funds
+    Funded --> Proposed: operator publishes the root
+    Proposed --> Vetoed: sponsor vetoes inside the dispute window
+    Vetoed --> Proposed: operator publishes a new root
+    Proposed --> Proposed: holder claims after the window
+    Funded --> [*]: sponsor refunds after the deadline
+    Proposed --> [*]: sponsor refunds what is left after the deadline
+```
+
+
+
 1. A sponsor funds a campaign with a reward budget.
 2. An operator computes the reward split off-chain, reproducibly, and publishes its Merkle root on-chain.
 3. During a dispute window the sponsor can veto the root.
@@ -36,7 +49,7 @@ Projects that run incentive campaigns (liquidity rewards, usage rewards, airdrop
 
 - Validator bugs could lock or leak funds. Mitigated by audits, testnet runs and the sponsor refund path, but not removed.
 - A wrong attribution that the sponsor does not veto in time is final for that campaign.
-- The operator role is a point of trust and failure: it may not publish, or publish late.
+- The operator role is a point of trust and failure: it may not publish, or publish late. A campaign can name a quorum as operator, such as 2 of 3 signers, so no single key can publish a root. The sponsor refund path covers an operator that never publishes.
 - Assumption: claim fees stay low enough that small rewards are still worth claiming.
 - Adoption depends on sponsors moving away from manual distribution.
 
@@ -45,6 +58,8 @@ Projects that run incentive campaigns (liquidity rewards, usage rewards, airdrop
 A demo campaign runs on preprod today: funded, root published, and two rewards claimed, one from the browser with a CIP-30 wallet and one from the command line. The transactions are listed in the README.
 
 ## Next steps
+
+- Let the quorum signers be a DAO or an independent set of watchers, and add a signer rotation process.
 
 - DEX integration: compute rewards directly from DEX activity such as liquidity provision.
 - Sharded budgets: split large campaigns across several budget outputs so many users can claim at the same time.

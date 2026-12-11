@@ -56,6 +56,8 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
   const disputeNote = el("div", { className: "label" });
   const deadlineValue = el("div", { className: "value", textContent: "…" });
   const deadlineNote = el("div", { className: "label" });
+  const operatorValue = el("div", { className: "value", textContent: "…" });
+  const operatorNote = el("div", { className: "label" });
 
   const stepsList = el(
     "ol",
@@ -158,6 +160,11 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
             el("div", { className: "label", textContent: "Claim deadline" }),
             deadlineValue,
             deadlineNote,
+          ]),
+          el("div", { className: "timer" }, [
+            el("div", { className: "label", textContent: "Who publishes the root" }),
+            operatorValue,
+            operatorNote,
           ]),
         ]),
       ]),
@@ -536,6 +543,17 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     } else {
       disputeValue.textContent = "Ended";
       disputeNote.textContent = formatDateTime(campaign.disputeEnd);
+    }
+    const operator = overview.operator;
+    if (operator.kind === "key") {
+      operatorValue.textContent = "One key";
+      operatorNote.textContent = `Key ${shorten(operator.hash, 8, 6)}`;
+    } else if (operator.threshold !== null && operator.signers !== null) {
+      operatorValue.textContent = `${operator.threshold} of ${operator.signers} quorum`;
+      operatorNote.textContent = `Any ${operator.threshold} of ${operator.signers} signers must approve each root. Script ${shorten(operator.hash, 8, 6)}`;
+    } else {
+      operatorValue.textContent = "Script quorum";
+      operatorNote.textContent = `Script ${shorten(operator.hash, 8, 6)}`;
     }
     if (campaign.claimDeadline > now) {
       deadlineValue.textContent = formatCountdown(campaign.claimDeadline - now);

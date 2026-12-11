@@ -2,6 +2,21 @@
 
 Incentive campaigns on Cardano where every payout can be checked. A sponsor funds a budget. An operator publishes the Merkle root of the reward split. The sponsor can veto the root during a dispute window. After the window, each user claims their reward with a proof. After the deadline, the sponsor takes back what is left. See [`PITCH.md`](PITCH.md) for the product case and [`spec/reward-proof.md`](spec/reward-proof.md) for the protocol.
 
+## How a campaign moves
+
+```mermaid
+stateDiagram-v2
+    [*] --> Funded: sponsor creates and funds
+    Funded --> Proposed: operator publishes the root
+    Proposed --> Vetoed: sponsor vetoes inside the dispute window
+    Vetoed --> Proposed: operator publishes a new root
+    Proposed --> Proposed: holder claims after the window
+    Funded --> [*]: sponsor refunds after the deadline
+    Proposed --> [*]: sponsor refunds what is left after the deadline
+```
+
+The operator can be one key or a quorum, for example 2 of 3 signers. A quorum needs the approval of enough signers to publish each root.
+
 ## Live on preprod
 
 | Item | Value |
@@ -10,7 +25,10 @@ Incentive campaigns on Cardano where every payout can be checked. A sponsor fund
 | Campaign policy id (= script hash) | `92be9224633c0e69fc706dba873b40df9576154b1056e2d9434175f3` |
 | Settings address | `addr_test1wq2cutg8x750wpdhgsce52xh8jyjz6ngv9dautuasrhvnvc4pt5cq` |
 | Settings NFT policy id | `158e2d0737a8f705b744319a28d73c89216a68615bde2f9d80eec9b3` |
-| Demo campaign id (NFT name) | `038c317a44b5c04ce7b69c8c48be5f6ca4060922dc0e7f479b9b736476c2a97f` |
+| Current campaign id (operator is a 2 of 3 quorum) | `df99638585123efc6065dfba5e080b576144987037197a0111c2c16fe9d14170` |
+| Quorum script hash | `1913bfc74815fc6940f864173171f3acbac268789af01284492bf03d` |
+| Receipt policy id | `333d4bd4d6e609b1bc4fca909013e7a05a53263a36ed00ce9e3937f7` |
+| First demo campaign id | `038c317a44b5c04ce7b69c8c48be5f6ca4060922dc0e7f479b9b736476c2a97f` |
 | Demo LP token (unit) | `66e79db2f7348df706229a3d033c8eb06992ecd9c2919b7539dcbef34c5044454d4f` |
 
 The reward split comes from the chain. Anyone can read the mint and burn history of the LP token from Blockfrost and recompute the root. The *Verify root* button in the frontend does exactly that.
@@ -41,6 +59,23 @@ A second campaign shows the claim receipt. The frontend points to it.
 | Claim 33.333333 ADA, with a receipt in the payout | [`ec2d29e9…`](https://preprod.cardanoscan.io/transaction/ec2d29e92b69f16436d3946aff6f47a4d2dd9c14a177e18a5534ede177de8b9c) |
 
 The receipt policy is `333d4bd4d6e609b1bc4fca909013e7a05a53263a36ed00ce9e3937f7`. Its asset name is `2319b66b0c910a43dfd01cefbf0ec501d7f5c1b5b2be9ec39c690ee0`. The claim deadline of this campaign is 2026-12-18 22:13 UTC.
+
+A third campaign had both claims made with the receipt, one from the browser and one from the CLI.
+
+| Step | Transaction |
+|---|---|
+| Create campaign (100 ADA) | [`8a2860a3…`](https://preprod.cardanoscan.io/transaction/8a2860a38ea82dc3fd186be7a0111db939d5a8535c70d1feec422eb1963ab534) |
+| Publish the root | [`a580c77a…`](https://preprod.cardanoscan.io/transaction/a580c77a1569ed9ea04443b8646166605ba3c360f443415574f354cb3f39ddc4) |
+| Claim 66.666666 ADA from the browser, with a receipt | [`983b9b7f…`](https://preprod.cardanoscan.io/transaction/983b9b7fcc25278c7b5729d0cd45b68baf9d3bf057407898b7c4d51d0c914637) |
+| Claim 33.333333 ADA from the CLI, with a receipt | [`4ef40b5b…`](https://preprod.cardanoscan.io/transaction/4ef40b5b8803f2be4d560423ea18dad0a3e844e714d809ebb7eb7429642638c8) |
+
+The current campaign has a 2 of 3 quorum as its operator. The root needs the approval of two of the three signers.
+
+| Step | Transaction |
+|---|---|
+| Register the quorum stake credential | [`f0cd284b…`](https://preprod.cardanoscan.io/transaction/f0cd284b48baf423b572a6886b031c4dc40624a90448e54a5e6ec788dbe13a72) |
+| Create campaign with the quorum as operator (100 ADA) | [`6d0d3ad7…`](https://preprod.cardanoscan.io/transaction/6d0d3ad726c29bd79722498f682ff163bda57eb175604be9da4a98ce968b93f8) |
+| Publish the root with two approvals | [`24987381…`](https://preprod.cardanoscan.io/transaction/24987381bbac39ef72064b97b798a8fa53165264911484966eb44e4bcfbf71d3) |
 
 ## Architecture
 
@@ -86,7 +121,10 @@ Put `MNEMONIC` and `BLOCKFROST_PROJECT_ID` in `off-chain/.env.local`. Run these 
 ```bash
 just settings-init                     # launch Settings (saves settings.json)
 just create <lovelace> <disputeSec> <durationSec>
-just publish leaves.json               # leaves: [{ pkh, skh, amount }]
+just quorum-init 2                     # 3 signers, 2 must approve (saves quorum.json)
+just quorum-register                   # once, before the first use
+just create-quorum <lovelace> <disputeSec> <durationSec>
+just publish leaves.json               # leaves: [{ pkh, skh, amount }]; a quorum campaign signs with every approver
 just veto                              # sponsor only, inside the dispute window
 just claim <index> leaves.json
 just refund                            # sponsor only, after the deadline
@@ -100,6 +138,7 @@ just unpause
 - The Merkle root is the only thing the operator publishes. Anyone can recompute it from the attribution data, so the sponsor can check it before it becomes final.
 - Claims need no signature. Anyone can submit a claim, and the payment always goes to the address in the leaf.
 - The bitmap in the datum stops a second claim of the same leaf.
+- The operator can be a quorum. It is a stake script that checks that at least `threshold` of its signers are in the required signers of the transaction. The campaign accepts it because a script operator is authorized by a withdrawal from that script. No change to the campaign validator was needed.
 - Each claim also mints a receipt token to the payee. The receipt policy accepts the mint only when the same transaction spends the campaign with a claim, so a receipt proves a real payment.
 - Settings from [contracts-library](https://github.com/input-output-hk/contracts-library) (beta) can pause campaign creation and root publication. It never blocks claims or refunds. The library is pre-release and not audited. Keep its Aiken and npm versions pinned.
 - The Settings validator is precompiled in `@contracts-library/meshjs`, so it is not in `blueprint/plutus.json`.

@@ -1,4 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+
+import { deserializeAddress, MeshWallet } from "@meshsdk/core";
 
 
 import { attribute } from "./attribution.js";
@@ -15,6 +17,7 @@ import {
   type CampaignEnv,
   createCampaignContractFromEnv,
   createWalletFromEnv,
+  createWalletFromWords,
   DEPLOYMENT_FILE,
   loadDeployment,
   loadEnv,
@@ -24,6 +27,14 @@ import {
   waitForTx,
   waitUntil,
 } from "./node.js";
+import {
+  isQuorumRegistered,
+  quorumScript,
+  registerQuorum,
+  type QuorumApproval,
+  type QuorumScript,
+  type QuorumTerms,
+} from "./quorum.js";
 import { chainTime, launchSettings } from "./settings.js";
 
 // Runnable entry point for `just dev` / `npm start` and the Settings and gift
@@ -39,6 +50,9 @@ import { chainTime, launchSettings } from "./settings.js";
 //   npx tsx src/cli.ts publish <leaves.json>
 //   npx tsx src/cli.ts show | veto | refund
 //   npx tsx src/cli.ts claim <index> <leaves.json>
+//   npx tsx src/cli.ts quorum-init [threshold]   # 3 signers: this wallet and two generated ones
+//   npx tsx src/cli.ts quorum-register          # register the quorum stake credential
+//   npx tsx src/cli.ts create <budget> <disputeSec> <durationSec> [maxVetoes] quorum
 
 async function printStatus(): Promise<void> {
   if (!hasBundledBlueprint()) {
@@ -212,6 +226,71 @@ async function submit(
   return built.txHash;
 }
 
+const QUORUM_FILE = "quorum.json";
+const QUORUM_ENV = ["QUORUM_MNEMONIC_2", "QUORUM_MNEMONIC_3"];
+
+function readQuorumTerms(): QuorumTerms {
+  if (!existsSync(QUORUM_FILE)) {
+    throw new Error(`No quorum (${QUORUM_FILE} missing). Create one first: npx tsx src/cli.ts quorum-init <threshold>`);
+  }
+  return JSON.parse(readFileSync(QUORUM_FILE, "utf-8")) as QuorumTerms;
+}
+
+async function quorumContext() {
+  const env = requireEnv();
+  const { wallet, provider } = await createWalletFromEnv(env);
+  const network = await resolveNetwork(env, provider);
+  const quorum: QuorumScript = quorumScript(readQuorumTerms(), network);
+  return { env, wallet, provider, network, quorum };
+}
+
+async function quorumWallets(env: CampaignEnv, provider: Parameters<typeof createWalletFromWords>[1], primary: MeshWallet) {
+  const wallets = new Map<string, MeshWallet>();
+  const own = deserializeAddress(await primary.getChangeAddress()).pubKeyHash;
+  wallets.set(own, primary);
+  for (const name of QUORUM_ENV) {
+    const words = (process.env[name] ?? "").trim();
+    if (!words) continue;
+    const wallet = await createWalletFromWords(env, provider, words.split(/\s+/));
+    wallets.set(deserializeAddress(await wallet.getChangeAddress()).pubKeyHash, wallet);
+  }
+  return wallets;
+}
+
+async function quorumInit(thresholdArg: string | undefined): Promise<void> {
+  const env = requireEnv();
+  const { wallet, provider } = await createWalletFromEnv(env);
+  const threshold = Number(thresholdArg ?? "2");
+  for (const name of QUORUM_ENV) {
+    let words = (process.env[name] ?? "").trim();
+    if (!words) {
+      words = (MeshWallet.brew() as string[]).join(" ");
+      appendFileSync(".env", `\n${name}=${words}\n`);
+      process.env[name] = words;
+    }
+  }
+  const wallets = await quorumWallets(env, provider, wallet);
+  const signers = [...wallets.keys()];
+  const terms: QuorumTerms = { signers, threshold };
+  const quorum = quorumScript(terms, await resolveNetwork(env, provider));
+  writeFileSync(QUORUM_FILE, `${JSON.stringify(terms, null, 2)}\n`);
+  console.log(`Quorum ${threshold} of ${signers.length}`);
+  signers.forEach((signer) => console.log(`  signer ${signer}`));
+  console.log(`  script hash ${quorum.scriptHash}`);
+  console.log(`  reward address ${quorum.rewardAddress}`);
+}
+
+async function quorumRegister(): Promise<void> {
+  const { wallet, provider, network, quorum } = await quorumContext();
+  if (await isQuorumRegistered(provider, quorum)) {
+    console.log("The quorum credential is already registered.");
+    return;
+  }
+  const built = await registerQuorum({ provider, network, wallet }, quorum);
+  const txHash = await submit(built, provider, await wallet.getChangeAddress());
+  console.log(`Quorum credential registered. tx: ${txHash}`);
+}
+
 async function loadCampaign() {
   const ctx = await connect();
   const found = await ctx.contract.fetchCampaign(savedCampaignId());
@@ -224,6 +303,7 @@ function describe(datum: CampaignDatum, balance: bigint): void {
   console.log(`  phase: ${datum.phase.kind}`);
   console.log(`  claimable: ${balance}`);
   console.log(`  vetoes: ${datum.vetoes}/${datum.maxVetoes}`);
+  console.log(`  operator: ${datum.operator.kind} ${datum.operator.hash}`);
   console.log(`  claim deadline: ${new Date(datum.claimDeadline).toISOString()}`);
   if (datum.phase.kind === "proposed") {
     console.log(`  root: ${datum.phase.root}`);
@@ -268,6 +348,8 @@ async function manifest(budget: string, lpUnit: string): Promise<void> {
   if (deployment === null) throw new Error("No Settings deployment (settings.json missing).");
   const campaignId = savedCampaignId();
   const { provider } = await createWalletFromEnv(requireEnv());
+  const { datum } = await loadCampaign();
+  const quorum = datum.operator.kind === "script" && existsSync(QUORUM_FILE) ? readQuorumTerms() : undefined;
   const events = await fetchLpEvents(provider, lpUnit);
   const toSlot = Number((await provider.get("blocks/latest")).slot);
   const options = { budget: BigInt(budget), fromSlot: 0, toSlot };
@@ -280,6 +362,7 @@ async function manifest(budget: string, lpUnit: string): Promise<void> {
         campaignId,
         settings: deployment,
         attribution: { lpUnit, fromSlot: options.fromSlot, toSlot, budget },
+        ...(quorum ? { quorum } : {}),
       },
       null,
       2,
@@ -294,8 +377,10 @@ async function manifest(budget: string, lpUnit: string): Promise<void> {
 }
 
 async function create(args: string[]): Promise<void> {
-  const [budget, disputeSec, durationSec, maxVetoes] = args;
+  const [budget, disputeSec, durationSec, maxVetoes, mode] = args;
   const { contract, wallet, provider } = await connect();
+  const operator =
+    mode === "quorum" ? quorumScript(readQuorumTerms(), await resolveNetwork(requireEnv(), provider)).credential : undefined;
   const address = await wallet.getChangeAddress();
   if (await topupOnDevnet(provider, address, "10000")) {
     console.log(`Funded ${address.slice(0, 20)}… from the devnet faucet.`);
@@ -308,6 +393,7 @@ async function create(args: string[]): Promise<void> {
     minClaimWindow: MIN_CLAIM_WINDOW_MS,
     claimDeadline: now + Number(durationSec) * 1000,
     maxVetoes: Number(maxVetoes ?? "2"),
+    operator,
   });
   const txHash = await submit(built, provider, address);
   writeFileSync(CAMPAIGN_FILE, `${JSON.stringify({ campaignId }, null, 2)}\n`);
@@ -321,15 +407,24 @@ async function show(): Promise<void> {
 }
 
 async function publish(path: string): Promise<void> {
-  const { contract, provider, wallet, utxo } = await loadCampaign();
+  const { contract, provider, wallet, utxo, datum } = await loadCampaign();
   const leaves = readLeaves(path);
   const tree = treeFor(leaves);
   const total = leaves.reduce((sum, leaf) => sum + leaf.amount, 0n);
-  const { built, disputeEnd } = await contract.publishRoot(utxo, {
-    root: tree.root,
-    totalLeaves: leaves.length,
-    totalAmount: total,
-  });
+  const root = { root: tree.root, totalLeaves: leaves.length, totalAmount: total };
+  let approval: QuorumApproval | undefined;
+  let signers: MeshWallet[] | undefined;
+  if (datum.operator.kind === "script") {
+    const env = requireEnv();
+    const quorum = quorumScript(readQuorumTerms(), await resolveNetwork(env, provider));
+    const wallets = await quorumWallets(env, provider, wallet);
+    const approvers = quorum.terms.signers.filter((signer) => wallets.has(signer)).slice(0, quorum.terms.threshold);
+    approval = { quorum, approvers };
+    signers = [wallet, ...approvers.map((approver) => wallets.get(approver)!).filter((w) => w !== wallet)];
+    console.log(`Quorum approvals: ${approvers.length} (threshold ${quorum.terms.threshold} of ${quorum.terms.signers.length})`);
+  }
+  const { built, disputeEnd } = await contract.publishRoot(utxo, root, approval);
+  if (signers) await built.sign({ signers });
   const txHash = await submit(built, provider, await wallet.getChangeAddress());
   console.log(`Root published: ${tree.root}`);
   console.log(`  tx: ${txHash}`);
@@ -424,10 +519,16 @@ async function main(): Promise<void> {
     case "refund":
       await refund();
       break;
+    case "quorum-init":
+      await quorumInit(args[0]);
+      break;
+    case "quorum-register":
+      await quorumRegister();
+      break;
     default:
       throw new Error(
         `Unknown command "${command}". ` +
-          "Use: status | settings-init | pause | unpause | create | lp-mint | lp-send | lp-burn | manifest | show | publish | veto | claim | refund",
+          "Use: status | settings-init | pause | unpause | create | lp-mint | lp-send | lp-burn | manifest | show | publish | veto | claim | refund | quorum-init | quorum-register",
       );
   }
 }

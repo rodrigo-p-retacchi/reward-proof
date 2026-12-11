@@ -130,8 +130,15 @@ export class ChainCampaignClient implements CampaignClient {
     const { deployment, contract, utxo, datum } = await this.read();
     const attribution = await this.resolved(deployment);
     const leaves = attributedLeaves(attribution);
+    const operator = datum.operator;
     return {
       campaign: toCampaign(deployment.campaignId, datum, utxo),
+      operator: {
+        kind: operator.kind,
+        hash: operator.hash,
+        threshold: operator.kind === "script" ? (deployment.quorum?.threshold ?? null) : null,
+        signers: operator.kind === "script" ? (deployment.quorum?.signers.length ?? null) : null,
+      },
       total: datum.phase.kind === "proposed" ? datum.phase.totalAmount : null,
       rewards: rewardRows(leaves, datum, PREPROD_NETWORK_ID),
       activity: await this.activity(contract, deployment.campaignId).catch(() => []),

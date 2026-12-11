@@ -1,3 +1,5 @@
+import { blake2b } from "@noble/hashes/blake2.js";
+import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
 import {
   applyParamsToScript,
   type BuiltTx,
@@ -43,6 +45,16 @@ import { chainTime } from "./settings.js";
 export const NO_STAKE = "00".repeat(28);
 export const DEFAULT_TTL_MS = 60_000;
 export const MAX_LEAVES = 16384;
+
+export function receiptName(campaignId: string, index: number): string {
+  const suffix = new Uint8Array(8);
+  new DataView(suffix.buffer).setBigUint64(0, BigInt(index));
+  const id = hexToBytes(campaignId);
+  const data = new Uint8Array(id.length + suffix.length);
+  data.set(id);
+  data.set(suffix, id.length);
+  return bytesToHex(blake2b(data, { dkLen: 28 }));
+}
 
 export type Phase =
   | { kind: "funded" }
@@ -235,6 +247,8 @@ export type CampaignInput = {
 };
 
 export type CampaignScripts = {
+  receiptScript: string;
+  receiptPolicyId: string;
   mintScript: string;
   spendScript: string;
   policyId: string;
@@ -261,7 +275,10 @@ export class CampaignContract {
     if (policyId !== resolveScriptHash(spendScript, LANGUAGE_VERSION)) {
       throw new Error("campaign mint and spend scripts have different hashes");
     }
+    const receiptScript = applyParamsToScript(validators.receipt, [policyId]);
     this.scripts = {
+      receiptScript,
+      receiptPolicyId: resolveScriptHash(receiptScript, LANGUAGE_VERSION),
       mintScript,
       spendScript,
       policyId,
@@ -466,10 +483,12 @@ export class CampaignContract {
       pubKeyAddress(leaf.pkh, leaf.skh === NO_STAKE ? undefined : leaf.skh),
       this.networkId,
     );
+    const name = receiptName(datum.campaignId, leaf.index);
+    const receipt = this.scripts.receiptPolicyId + name;
     const paid =
       unit === "lovelace"
-        ? { lovelace: leaf.amount }
-        : { lovelace: 2_000_000n, [unit]: leaf.amount };
+        ? { lovelace: leaf.amount, [receipt]: 1n }
+        : { lovelace: 2_000_000n, [unit]: leaf.amount, [receipt]: 1n };
     return this.builder.build(
       [
         this.spendPart(utxo, (out) =>
@@ -484,6 +503,12 @@ export class CampaignContract {
           ]),
         ),
         this.continuation(utxo, next, leaf.amount),
+        mint.plutus({
+          script: { code: this.scripts.receiptScript, version: LANGUAGE_VERSION },
+          redeemer: { data: mConStr0([]) },
+          assets: { [name]: 1n },
+          label: "receipt",
+        }),
         output({
           label: "pay",
           address: payTo,

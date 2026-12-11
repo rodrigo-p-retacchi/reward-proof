@@ -5,7 +5,7 @@ import { MeshWallet, pubKeyAddress, serializeAddressObj, YaciProvider } from "@m
 import { describe, expect, it } from "vitest";
 
 import { attribute, type LpEvent } from "./attribution.js";
-import { CampaignContract, treeFor } from "./campaign.js";
+import { CampaignContract, receiptName, treeFor } from "./campaign.js";
 import { hasBundledBlueprint } from "./contract.js";
 import { resolveNetwork, waitForTx, waitUntil } from "./node.js";
 import type { BuiltTx } from "@meshsdk/core";
@@ -194,9 +194,12 @@ async function poll<T>(
         () => provider.fetchAddressUTxOs(payee),
         (utxos) => utxos.length > 0,
       );
-      expect(received[0]!.output.amount).toEqual([
-        { unit: "lovelace", quantity: leaves[index]!.amount.toString() },
-      ]);
+      const amounts = received[0]!.output.amount;
+      expect(amounts.find((a) => a.unit === "lovelace")?.quantity).toBe(
+        leaves[index]!.amount.toString(),
+      );
+      const receipt = contract.scripts.receiptPolicyId + receiptName(createA.campaignId, index);
+      expect(amounts.find((a) => a.unit === receipt)?.quantity).toBe("1");
     }
 
     const after = await fresh(createA.campaignId);

@@ -16,6 +16,7 @@ export type Blueprint = {
 export type CampaignValidators = {
   mint: string;
   spend: string;
+  receipt: string;
 };
 
 export type SettingsRef = {
@@ -41,6 +42,7 @@ export function getCampaignValidators(blueprint: Blueprint): CampaignValidators 
   return {
     mint: findValidator(blueprint, "campaign.mint"),
     spend: findValidator(blueprint, "campaign.spend"),
+    receipt: findValidator(blueprint, "receipt.mint"),
   };
 }
 

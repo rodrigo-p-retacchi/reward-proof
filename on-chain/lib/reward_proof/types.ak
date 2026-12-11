@@ -53,3 +53,8 @@ pub type MintRedeemer {
   Create { seed: OutputReference, out_ix: Int }
   Close
 }
+
+pub type ReceiptRedeemer {
+  Issue
+  Burn
+}

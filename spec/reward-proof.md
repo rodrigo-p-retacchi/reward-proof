@@ -22,6 +22,9 @@ withdrawal.
 - **Campaign NFT**: policy is the `campaign` script hash. Name is
   `blake2b_256(serialise_data(seed))`, where `seed` is spent at creation.
 - **Reward**: ADA or one native token per campaign.
+- **Receipt**: one token per paid claim. The policy is the `receipt` script,
+  parameterised by the `campaign` script hash. The name is
+  `blake2b_224(campaign_id ++ index)`, with the index as 8 bytes big endian.
 
 ## Datum
 
@@ -64,6 +67,19 @@ length is the tree depth for `total_leaves`.
 The claim payment goes to the exact payment and stake credentials of the leaf,
 with the spent campaign output reference as inline datum.
 
+### Receipt
+
+A claim can mint one receipt. The `receipt` policy accepts the mint only when
+all of these hold:
+
+- the transaction spends a campaign output with a `Claim` redeemer;
+- the minted name is the receipt name of that claim's index;
+- exactly one receipt is minted;
+- the claim payment output holds the receipt.
+
+A receipt is a proof of payment. It does not prevent a second claim: the
+bitmap does. Anyone can burn a receipt they hold.
+
 ## Invariants
 
 1. One campaign NFT per seed. It never leaves the campaign state.
@@ -86,4 +102,5 @@ with the spent campaign output reference as inline datum.
 
 ## Implementation
 
-`on-chain/validators/campaign.ak` and `on-chain/lib/reward_proof/`.
+`on-chain/validators/campaign.ak`, `on-chain/validators/receipt.ak` and
+`on-chain/lib/reward_proof/`.

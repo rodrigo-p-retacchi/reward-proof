@@ -46,7 +46,7 @@ export class MockCampaignClient implements CampaignClient {
     return {
       campaign: { ...this.campaign },
       total: this.options.rows?.reduce((sum, row) => sum + row.amount, 0n) ?? null,
-      rewards: this.options.rows ?? [],
+      rewards: (this.options.rows ?? []).map((row) => ({ ...row, claimed: row.claimed || this.isClaimed(row.index) })),
       activity: [],
       contractAddress: "addr_test1mock",
       attribution: null,
@@ -131,6 +131,10 @@ export class MockCampaignClient implements CampaignClient {
     const entry = { ...found, claimed: false };
     this.rewards.set(address, entry);
     return entry;
+  }
+
+  private isClaimed(index: number): boolean {
+    return [...this.rewards.values()].some((entry) => entry.index === index && entry.claimed);
   }
 
   private requireWallet(): string {

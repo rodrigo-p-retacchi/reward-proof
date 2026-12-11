@@ -678,6 +678,39 @@ body {
   }
 }
 
+.welcome .hero {
+  min-height: 70vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.sample {
+  display: grid;
+  gap: var(--s4);
+}
+
+.sample h2 {
+  margin: 0;
+}
+
+.sample-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--s4);
+}
+
+.sample input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.sample-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
 .actions.left {
   justify-content: flex-start;
   margin-top: var(--s3);

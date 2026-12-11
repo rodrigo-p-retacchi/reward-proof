@@ -755,3 +755,11 @@ body {
 .checks .fail {
   color: var(--danger);
 }
+
+.tx-hash {
+  margin-top: var(--s2);
+}
+
+.inline-action {
+  margin-right: var(--s2);
+}

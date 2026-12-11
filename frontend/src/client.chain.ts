@@ -3,6 +3,7 @@ import {
   attribute,
   bitmapIsSet,
   CampaignContract,
+  fetchLpEvents,
   claimable,
   NO_STAKE,
   rewardUnit,
@@ -16,6 +17,7 @@ import { loadDeployment, type AttributionManifest, type PreprodDeployment } from
 
 const NETWORK = "preprod";
 const PREPROD_NETWORK_ID = 0;
+const TX_TTL_MS = 600_000;
 
 export type ChainClientOptions = {
   blockfrostUrl?: string;
@@ -42,7 +44,17 @@ export function toCampaign(campaignId: string, datum: CampaignDatum, utxo: UTxO)
   };
 }
 
-export function attributedLeaves(manifest: AttributionManifest): RewardLeaf[] {
+export type ResolvedAttribution = AttributionManifest & { events: NonNullable<AttributionManifest["events"]> };
+
+export async function resolveAttribution(
+  manifest: AttributionManifest,
+  fetcher: Parameters<typeof fetchLpEvents>[0],
+): Promise<ResolvedAttribution> {
+  if (manifest.events !== undefined) return { ...manifest, events: manifest.events };
+  return { ...manifest, events: await fetchLpEvents(fetcher, manifest.lpUnit) };
+}
+
+export function attributedLeaves(manifest: ResolvedAttribution): RewardLeaf[] {
   const { events, budget, fromSlot, toSlot } = manifest;
   return attribute(events, { budget, fromSlot, toSlot });
 }
@@ -52,7 +64,7 @@ export function leafOf(leaves: RewardLeaf[], identity: Identity): RewardLeaf | u
 }
 
 export function recomputeRoot(
-  manifest: AttributionManifest,
+  manifest: ResolvedAttribution,
   datum: CampaignDatum,
 ): { published: string; recomputed: string; matches: boolean } {
   if (datum.phase.kind !== "proposed") throw new Error("No root has been published for this campaign.");
@@ -71,6 +83,7 @@ export class ChainCampaignClient implements CampaignClient {
   private readonly provider: BlockfrostProvider;
   private readonly load: () => Promise<PreprodDeployment>;
   private session: Session | null = null;
+  private attribution: Promise<ResolvedAttribution> | null = null;
 
   constructor(options: ChainClientOptions = {}) {
     this.provider = new BlockfrostProvider(options.blockfrostUrl ?? `${location.origin}/blockfrost`);
@@ -91,7 +104,9 @@ export class ChainCampaignClient implements CampaignClient {
       network: NETWORK,
       wallet,
       settings: settingsRefFor(deployment.settings, PREPROD_NETWORK_ID),
+      ttlMs: TX_TTL_MS,
     });
+    this.attribution = null;
     this.session = { deployment, contract, identity: { pkh: pubKeyHash, skh: stakeCredentialHash || NO_STAKE } };
     return address;
   }
@@ -103,7 +118,7 @@ export class ChainCampaignClient implements CampaignClient {
 
   async getMyReward(): Promise<Reward> {
     const { deployment, identity, datum } = await this.current();
-    const leaf = leafOf(attributedLeaves(deployment.attribution), identity);
+    const leaf = leafOf(attributedLeaves(await this.resolved(deployment)), identity);
     if (!leaf) return null;
     const claimed = datum.phase.kind === "proposed" && bitmapIsSet(datum.claimed, leaf.index);
     return { index: leaf.index, amount: leaf.amount, claimed };
@@ -111,13 +126,13 @@ export class ChainCampaignClient implements CampaignClient {
 
   async verifyRoot(): Promise<{ published: string; recomputed: string; matches: boolean }> {
     const { deployment, datum } = await this.current();
-    return recomputeRoot(deployment.attribution, datum);
+    return recomputeRoot(await this.resolved(deployment), datum);
   }
 
   async claim(): Promise<string> {
     const { deployment, contract, identity, utxo, datum } = await this.current();
     if (datum.phase.kind !== "proposed") throw new Error("No root has been published for this campaign.");
-    const leaves = attributedLeaves(deployment.attribution);
+    const leaves = attributedLeaves(await this.resolved(deployment));
     const leaf = leafOf(leaves, identity);
     if (!leaf) throw new Error("This wallet has no reward in this campaign.");
     const tree = treeFor(leaves);
@@ -135,6 +150,11 @@ export class ChainCampaignClient implements CampaignClient {
   async refund(): Promise<string> {
     const { contract, utxo } = await this.current();
     return this.submit(await contract.refund(utxo));
+  }
+
+  private resolved(deployment: PreprodDeployment): Promise<ResolvedAttribution> {
+    this.attribution ??= resolveAttribution(deployment.attribution, this.provider);
+    return this.attribution;
   }
 
   private async current(): Promise<Session & { utxo: UTxO; datum: CampaignDatum }> {

@@ -1,0 +1,84 @@
+import { deserializeAddress, type IFetcher } from "@meshsdk/core";
+
+import type { Holder, LpEvent } from "./attribution.js";
+
+const NO_STAKE = "00".repeat(28);
+const PAGE_SIZE = 100;
+
+type HistoryRow = { tx_hash: string; action: "minted" | "burned"; amount: string };
+type TxAmount = { unit: string; quantity: string };
+type TxIo = { address: string; amount: TxAmount[] };
+type TxUtxos = { inputs: TxIo[]; outputs: TxIo[] };
+
+function identityOf(address: string): { pkh: string; skh: string } | null {
+  try {
+    const { pubKeyHash, stakeCredentialHash } = deserializeAddress(address);
+    return pubKeyHash ? { pkh: pubKeyHash, skh: stakeCredentialHash || NO_STAKE } : null;
+  } catch {
+    return null;
+  }
+}
+
+function netByHolder(utxos: TxUtxos, unit: string): Map<string, Holder> {
+  const nets = new Map<string, Holder>();
+  const add = (io: TxIo, sign: bigint) => {
+    const qty = io.amount
+      .filter((a) => a.unit === unit)
+      .reduce((sum, a) => sum + BigInt(a.quantity), 0n);
+    if (qty === 0n) return;
+    const identity = identityOf(io.address);
+    if (identity === null) throw new Error(`${unit} moved through a script address in a mint or burn tx`);
+    const key = `${identity.pkh}:${identity.skh}`;
+    const held = nets.get(key) ?? { ...identity, qty: 0n };
+    held.qty += sign * qty;
+    nets.set(key, held);
+  };
+  for (const output of utxos.outputs) add(output, 1n);
+  for (const input of utxos.inputs) add(input, -1n);
+  return nets;
+}
+
+const absolute = (value: bigint): bigint => (value < 0n ? -value : value);
+
+async function historyOf(fetcher: IFetcher, unit: string): Promise<HistoryRow[]> {
+  const rows: HistoryRow[] = [];
+  for (let page = 1; ; page++) {
+    const batch: HistoryRow[] = await fetcher.get(
+      `assets/${unit}/history?order=asc&count=${PAGE_SIZE}&page=${page}`,
+    );
+    rows.push(...batch);
+    if (batch.length < PAGE_SIZE) return rows;
+  }
+}
+
+export function eventFromNets(
+  txHash: string,
+  slot: number,
+  action: HistoryRow["action"],
+  amount: bigint,
+  nets: Map<string, Holder>,
+): LpEvent {
+  const holders = [...nets.values()];
+  if (action === "minted") {
+    const mints = holders.filter((h) => h.qty > 0n);
+    const total = mints.reduce((sum, h) => sum + h.qty, 0n);
+    if (total !== amount) throw new Error(`mint tx ${txHash} moves other LP tokens; unsupported`);
+    return { txHash, slot, mints, burns: [] };
+  }
+  const burns = holders.filter((h) => h.qty < 0n).map((h) => ({ ...h, qty: -h.qty }));
+  const total = burns.reduce((sum, h) => sum + h.qty, 0n);
+  if (total !== amount) throw new Error(`burn tx ${txHash} moves other LP tokens; unsupported`);
+  return { txHash, slot, mints: [], burns };
+}
+
+export async function fetchLpEvents(fetcher: IFetcher, lpUnit: string): Promise<LpEvent[]> {
+  const events: LpEvent[] = [];
+  for (const row of await historyOf(fetcher, lpUnit)) {
+    const tx = await fetcher.get(`txs/${row.tx_hash}`);
+    const utxos: TxUtxos = await fetcher.get(`txs/${row.tx_hash}/utxos`);
+    events.push(
+      eventFromNets(row.tx_hash, Number(tx.slot), row.action, absolute(BigInt(row.amount)), netByHolder(utxos, lpUnit)),
+    );
+  }
+  return events;
+}

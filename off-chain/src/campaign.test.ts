@@ -8,6 +8,7 @@ import {
   CampaignContract,
   datumToData,
   decodeDatum,
+  receiptName,
 } from "./campaign.js";
 import { hasBundledBlueprint } from "./contract.js";
 import { MeshWallet, YaciProvider, serializeData } from "@meshsdk/core";
@@ -102,5 +103,15 @@ describe("bitmap", () => {
     });
     expect(contract.scripts.policyId).toMatch(/^[0-9a-f]{56}$/);
     expect(contract.scripts.address.startsWith("addr_test1")).toBe(true);
+  });
+});
+
+describe("receiptName", () => {
+  it("matches the Aiken vector", () => {
+    expect(receiptName("11".repeat(32), 3)).toBe("c85f6c7086f4f0d5b48283261d7252b298d9db337402e32b0aca195b");
+  });
+
+  it("differs per index", () => {
+    expect(receiptName("11".repeat(32), 1)).not.toBe(receiptName("11".repeat(32), 2));
   });
 });

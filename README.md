@@ -90,6 +90,7 @@ just unpause
 - The Merkle root is the only thing the operator publishes. Anyone can recompute it from the attribution data, so the sponsor can check it before it becomes final.
 - Claims need no signature. Anyone can submit a claim, and the payment always goes to the address in the leaf.
 - The bitmap in the datum stops a second claim of the same leaf.
+- Each claim also mints a receipt token to the payee. The receipt policy accepts the mint only when the same transaction spends the campaign with a claim, so a receipt proves a real payment.
 - Settings from [contracts-library](https://github.com/input-output-hk/contracts-library) (beta) can pause campaign creation and root publication. It never blocks claims or refunds. The library is pre-release and not audited. Keep its Aiken and npm versions pinned.
 - The Settings validator is precompiled in `@contracts-library/meshjs`, so it is not in `blueprint/plutus.json`.
 

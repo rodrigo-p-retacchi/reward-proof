@@ -33,7 +33,7 @@ test-integration:
     @echo '{{BOLD + CYAN}}▶ devnet · integration test · Yaci DevKit{{NORMAL}}'
     @just -f devnet/Justfile test
 
-frontend:
+frontend: build-off-chain
     @just -f frontend/Justfile dev
 
 build-frontend:

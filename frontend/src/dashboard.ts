@@ -207,7 +207,26 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
 
   function showTx(target: HTMLElement, label: string, txHash: string): void {
     target.className = "result success";
-    target.replaceChildren(`${label} `, link("View the transaction", explorerTxUrl(txHash)));
+    const copy = el("button", { className: "btn secondary small inline-action", textContent: "Copy hash" });
+    copy.addEventListener("click", () => {
+      void navigator.clipboard.writeText(txHash).then(
+        () => (copy.textContent = "Copied"),
+        () => (copy.textContent = "Copy failed"),
+      );
+    });
+    const check = el("button", { className: "btn secondary small inline-action", textContent: "Check this transaction" });
+    check.addEventListener("click", () => {
+      claimInput.value = txHash;
+      claimCheckCard.scrollIntoView({ behavior: "smooth", block: "center" });
+      void runClaimCheck();
+    });
+    target.replaceChildren(
+      `${label} `,
+      link("View the transaction", explorerTxUrl(txHash)),
+      el("div", { className: "hash tx-hash", textContent: txHash }),
+      el("div", { className: "actions left" }, options.sample ? [] : [copy, check]),
+    );
+    if (!options.sample) claimInput.value = txHash;
   }
 
   async function loadOverview(): Promise<void> {

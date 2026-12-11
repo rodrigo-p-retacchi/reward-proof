@@ -10,19 +10,27 @@ Incentive campaigns on Cardano where every payout can be checked. A sponsor fund
 | Campaign policy id (= script hash) | `92be9224633c0e69fc706dba873b40df9576154b1056e2d9434175f3` |
 | Settings address | `addr_test1wq2cutg8x750wpdhgsce52xh8jyjz6ngv9dautuasrhvnvc4pt5cq` |
 | Settings NFT policy id | `158e2d0737a8f705b744319a28d73c89216a68615bde2f9d80eec9b3` |
-| Demo campaign id (NFT name) | `f2e4532b2432cc52291ed4b06e4edf26f7e3c54787bbc607ae989c0a16c6a43c` |
+| Demo campaign id (NFT name) | `038c317a44b5c04ce7b69c8c48be5f6ca4060922dc0e7f479b9b736476c2a97f` |
+| Demo LP token (unit) | `66e79db2f7348df706229a3d033c8eb06992ecd9c2919b7539dcbef34c5044454d4f` |
 
-Transactions of the demo campaign (100 ADA budget, two holders):
+The reward split comes from the chain. Anyone can read the mint and burn history of the LP token from Blockfrost and recompute the root. The *Verify root* button in the frontend does exactly that.
 
 | Step | Transaction |
 |---|---|
 | Launch Settings | [`cf7c3632…`](https://preprod.cardanoscan.io/transaction/cf7c363278323cb935a2d1ab9cc393bcc0454037489a991b93666911d5537a2e) |
-| Create campaign | [`b093cab4…`](https://preprod.cardanoscan.io/transaction/b093cab494d2685e9a39721a8dc6ce7544845ed2161d4f93008093c4444af6df) |
-| Publish root | [`7104b9f8…`](https://preprod.cardanoscan.io/transaction/7104b9f8838e5ff29b11f78e03d801e3e143acd225e7c8ff25691ab1e1c7a213) |
-| Claim 60 ADA (from the browser, with a CIP-30 wallet) | [`96f3d595…`](https://preprod.cardanoscan.io/transaction/96f3d595f0d73151d49ecc9a596b6ddfbe3a03eb91fecb6d187aab327f2232a6) |
-| Claim 40 ADA (from the CLI) | [`edafd02f…`](https://preprod.cardanoscan.io/transaction/edafd02fcf8498ce0dd138e7da9387d9b4c34dcc971783d699cf394175cf0a0a) |
+| Mint LP: 600 to wallet A, 400 to wallet B | [`1fb61afb…`](https://preprod.cardanoscan.io/transaction/1fb61afbdf5ae2bbe0144292e3b52c65996100c3851b17c6e15e0464ceb498ae) |
+| Transfer 50 LP (worth 0 in the split) | [`504ebef8…`](https://preprod.cardanoscan.io/transaction/504ebef8e466580ef5bad450044aa1ef36e71ab771b255cc7d5002b1ba6d3a2b) |
+| Burn 100 LP from wallet B | [`e173d901…`](https://preprod.cardanoscan.io/transaction/e173d90183e82359ef907cc9a47d139e0498f5f4921786297abef08c2f2aa3ca) |
+| Create campaign (100 ADA) | [`1005661c…`](https://preprod.cardanoscan.io/transaction/1005661c89c3c445d35b2e6437f2515dbf6dc1aed787564cd96a0fe165069f6f) |
+| Publish a wrong root | [`bb5a15c6…`](https://preprod.cardanoscan.io/transaction/bb5a15c6a0fc0e9defed083873d58b5a26d4fe57b2347aced4da732ec2e64db0) |
+| Sponsor vetoes it | [`1d5b2146…`](https://preprod.cardanoscan.io/transaction/1d5b21462d68520235d9ca489220c5881f2d16f69a23801aa102c85ceda2a28a) |
+| Publish the right root | [`060bc0d9…`](https://preprod.cardanoscan.io/transaction/060bc0d9309679071467dc5c8d6a63de1cf2fbf5f5453430ee0c7d12133828b1) |
+| Claim 66.666666 ADA (from the browser, with a CIP-30 wallet) | [`3d568322…`](https://preprod.cardanoscan.io/transaction/3d568322bab2f43478238780ac20d6d04063fe651b85f2056aa10156bc71dc09) |
+| Claim 33.333333 ADA (from the CLI) | [`31b08c41…`](https://preprod.cardanoscan.io/transaction/31b08c41a43fa2bc1e169e6d61c1ddd3781699e669cf799f94b86d74b4eec8c3) |
 
-The sponsor can take back the 5 ADA reserve after the claim deadline (2026-12-14 19:34 UTC).
+The split is 600 LP for wallet A and 300 LP for wallet B, so wallet A gets 66.666666 ADA and wallet B gets 33.333333 ADA.
+
+The sponsor can take back the unclaimed budget and the 5 ADA reserve after the claim deadline (2026-12-18 21:14 UTC).
 
 ## Architecture
 

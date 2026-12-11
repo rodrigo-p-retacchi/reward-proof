@@ -1,10 +1,10 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
-import { deserializeAddress } from "@meshsdk/core";
 
-import { attribute, type LpEvent } from "./attribution.js";
+import { attribute } from "./attribution.js";
+import { fetchLpEvents } from "./chain-attribution.js";
+import { LpDemo } from "./lp.js";
 import {
-  NO_STAKE,
   type CampaignDatum,
   claimable,
   type RewardLeaf,
@@ -233,26 +233,45 @@ function describe(datum: CampaignDatum, balance: bigint): void {
 
 const MANIFEST_FILE = "../deployments/preprod.json";
 
-async function manifest(budget: string, holders: string[]): Promise<void> {
+async function lpContext() {
+  const env = requireEnv();
+  const { wallet, provider } = await createWalletFromEnv(env);
+  const network = await resolveNetwork(env, provider);
+  return { lp: new LpDemo({ provider, network, wallet }), provider, wallet };
+}
+
+async function lpMint(specs: string[]): Promise<void> {
+  const { lp, provider, wallet } = await lpContext();
+  const holders = specs.map((spec) => {
+    const [address, qty] = spec.split(":");
+    return { address: address!, qty: BigInt(qty!) };
+  });
+  const txHash = await submit(await lp.mint(holders), provider, await wallet.getChangeAddress());
+  console.log(`Minted LP ${(await lp.token()).unit}`);
+  console.log(`  tx: ${txHash}`);
+}
+
+async function lpSend(address: string, qty: string): Promise<void> {
+  const { lp, provider, wallet } = await lpContext();
+  const txHash = await submit(await lp.send(address, BigInt(qty)), provider, await wallet.getChangeAddress());
+  console.log(`Sent ${qty} LP. tx: ${txHash}`);
+}
+
+async function lpBurn(qty: string): Promise<void> {
+  const { lp, provider, wallet } = await lpContext();
+  const txHash = await submit(await lp.burn(BigInt(qty)), provider, await wallet.getChangeAddress());
+  console.log(`Burned ${qty} LP. tx: ${txHash}`);
+}
+
+async function manifest(budget: string, lpUnit: string): Promise<void> {
   const deployment = loadDeployment();
   if (deployment === null) throw new Error("No Settings deployment (settings.json missing).");
   const campaignId = savedCampaignId();
-  const mints = holders.map((spec) => {
-    const [address, qty] = spec.split(":");
-    const { pubKeyHash, stakeCredentialHash } = deserializeAddress(address!);
-    if (!pubKeyHash) throw new Error(`${address} has no payment key`);
-    return { pkh: pubKeyHash, skh: stakeCredentialHash || NO_STAKE, qty: BigInt(qty!) };
-  });
-  const events: LpEvent[] = mints.map((holder, i) => ({
-    txHash: (i + 1).toString(16).padStart(64, "0"),
-    slot: i + 1,
-    mints: [holder],
-    burns: [],
-  }));
-  const options = { budget: BigInt(budget), fromSlot: 0, toSlot: events.length };
+  const { provider } = await createWalletFromEnv(requireEnv());
+  const events = await fetchLpEvents(provider, lpUnit);
+  const toSlot = Number((await provider.get("blocks/latest")).slot);
+  const options = { budget: BigInt(budget), fromSlot: 0, toSlot };
   const leaves = attribute(events, options);
-  const text = (value: bigint) => value.toString();
-  const serialHolder = (h: LpEvent["mints"][number]) => ({ ...h, qty: text(h.qty) });
   mkdirSync("../deployments", { recursive: true });
   writeFileSync(
     MANIFEST_FILE,
@@ -260,17 +279,7 @@ async function manifest(budget: string, holders: string[]): Promise<void> {
       {
         campaignId,
         settings: deployment,
-        attribution: {
-          lpUnit: "demo-lp",
-          fromSlot: options.fromSlot,
-          toSlot: options.toSlot,
-          budget: text(options.budget),
-          events: events.map((e) => ({
-            ...e,
-            mints: e.mints.map(serialHolder),
-            burns: e.burns.map(serialHolder),
-          })),
-        },
+        attribution: { lpUnit, fromSlot: options.fromSlot, toSlot, budget },
       },
       null,
       2,
@@ -278,9 +287,9 @@ async function manifest(budget: string, holders: string[]): Promise<void> {
   );
   writeFileSync(
     "leaves.json",
-    `${JSON.stringify(leaves.map((l) => ({ pkh: l.pkh, skh: l.skh, amount: text(l.amount) })), null, 2)}\n`,
+    `${JSON.stringify(leaves.map((l) => ({ pkh: l.pkh, skh: l.skh, amount: l.amount.toString() })), null, 2)}\n`,
   );
-  console.log(`${leaves.length} leaves, root ${treeFor(leaves).root}`);
+  console.log(`${events.length} LP events, ${leaves.length} leaves, root ${treeFor(leaves).root}`);
   console.log(`wrote ${MANIFEST_FILE} and leaves.json`);
 }
 
@@ -382,9 +391,21 @@ async function main(): Promise<void> {
       }
       await create(args);
       break;
+    case "lp-mint":
+      if (args.length < 1) throw new Error("usage: lp-mint <address:qty>...");
+      await lpMint(args);
+      break;
+    case "lp-send":
+      if (args.length < 2) throw new Error("usage: lp-send <address> <qty>");
+      await lpSend(args[0]!, args[1]!);
+      break;
+    case "lp-burn":
+      if (args.length < 1) throw new Error("usage: lp-burn <qty>");
+      await lpBurn(args[0]!);
+      break;
     case "manifest":
-      if (args.length < 2) throw new Error("usage: manifest <budgetLovelace> <address:qty>...");
-      await manifest(args[0]!, args.slice(1));
+      if (args.length < 2) throw new Error("usage: manifest <budgetLovelace> <lpUnit>");
+      await manifest(args[0]!, args[1]!);
       break;
     case "show":
       await show();
@@ -406,7 +427,7 @@ async function main(): Promise<void> {
     default:
       throw new Error(
         `Unknown command "${command}". ` +
-          "Use: status | settings-init | pause | unpause | create | manifest | show | publish | veto | claim | refund",
+          "Use: status | settings-init | pause | unpause | create | lp-mint | lp-send | lp-burn | manifest | show | publish | veto | claim | refund",
       );
   }
 }

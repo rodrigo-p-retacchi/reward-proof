@@ -1,13 +1,19 @@
 import type { UTxO } from "@meshsdk/core";
 import { describe, expect, it } from "vitest";
 import { attribute, treeFor, type CampaignDatum } from "reward-proof-off-chain";
-import { attributedLeaves, leafOf, recomputeRoot, toCampaign } from "./client.chain.js";
-import type { AttributionManifest } from "./deployment.js";
+import {
+  attributedLeaves,
+  leafOf,
+  recomputeRoot,
+  resolveAttribution,
+  toCampaign,
+  type ResolvedAttribution,
+} from "./client.chain.js";
 
 const alice = { pkh: "10".repeat(28), skh: "00".repeat(28) };
 const bob = { pkh: "11".repeat(28), skh: "57".repeat(28) };
 
-const manifest: AttributionManifest = {
+const manifest: ResolvedAttribution = {
   lpUnit: "aa".repeat(28) + "4c50",
   fromSlot: 100,
   toSlot: 200,
@@ -94,5 +100,27 @@ describe("leafOf", () => {
     const all = attributedLeaves(manifest);
     expect(leafOf(all, bob)?.pkh).toBe(bob.pkh);
     expect(leafOf(all, { ...bob, skh: "00".repeat(28) })).toBeUndefined();
+  });
+});
+
+describe("resolveAttribution", () => {
+  it("keeps the events of the manifest", async () => {
+    const fetcher = { get: async () => { throw new Error("must not fetch"); } };
+    const resolved = await resolveAttribution(manifest, fetcher as never);
+    expect(resolved.events).toEqual(manifest.events);
+  });
+
+  it("reads the events from the chain when the manifest has none", async () => {
+    const { events: _events, ...bare } = manifest;
+    const calls: string[] = [];
+    const fetcher = {
+      get: async (path: string) => {
+        calls.push(path);
+        return [];
+      },
+    };
+    const resolved = await resolveAttribution(bare, fetcher as never);
+    expect(resolved.events).toEqual([]);
+    expect(calls[0]).toContain(`assets/${manifest.lpUnit}/history`);
   });
 });

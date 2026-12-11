@@ -21,7 +21,7 @@ describe("parseDeployment", () => {
   it("parses bigint strings back to bigint", () => {
     const parsed = parseDeployment(valid);
     expect(parsed.attribution.budget).toBe(10_000_000n);
-    expect(parsed.attribution.events[0]!.mints[0]!.qty).toBe(5n);
+    expect(parsed.attribution.events![0]!.mints[0]!.qty).toBe(5n);
   });
 
   it("names the field that is wrong", () => {

@@ -5,7 +5,7 @@ export type AttributionManifest = {
   fromSlot: number;
   toSlot: number;
   budget: bigint;
-  events: LpEvent[];
+  events?: LpEvent[];
 };
 
 export type PreprodDeployment = {
@@ -77,7 +77,7 @@ function attribution(value: unknown): AttributionManifest {
     fromSlot,
     toSlot,
     budget: bigintString(manifest.budget, "attribution.budget"),
-    events: events(manifest.events),
+    ...(manifest.events === undefined ? {} : { events: events(manifest.events) }),
   };
 }
 

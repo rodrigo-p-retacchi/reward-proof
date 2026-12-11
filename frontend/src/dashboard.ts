@@ -205,6 +205,27 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     target.replaceChildren(readableError(error));
   }
 
+  function checkButton(txHash: string): HTMLButtonElement {
+    const button = el("button", { className: "btn secondary small copy", textContent: "Check" });
+    button.addEventListener("click", () => {
+      claimInput.value = txHash;
+      claimCheckCard.scrollIntoView({ behavior: "smooth", block: "center" });
+      void runClaimCheck();
+    });
+    return button;
+  }
+
+  function copyButton(text: string, label = "Copy"): HTMLButtonElement {
+    const button = el("button", { className: "btn secondary small copy", textContent: label, title: "Copy to the clipboard" });
+    button.addEventListener("click", () => {
+      void navigator.clipboard.writeText(text).then(
+        () => (button.textContent = "Copied"),
+        () => (button.textContent = "Copy failed"),
+      );
+    });
+    return button;
+  }
+
   function showTx(target: HTMLElement, label: string, txHash: string): void {
     target.className = "result success";
     const copy = el("button", { className: "btn secondary small inline-action", textContent: "Copy hash" });
@@ -335,7 +356,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
           el("span", { className: "label", textContent: `Block ${found.blockHeight} · ${found.confirmations} confirmations · ${formatDateTime(found.time)}` }),
           link(shorten(found.txHash, 12, 8), explorerTxUrl(found.txHash), "hash"),
         ]),
-        el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Evidence fingerprint (SHA-256)" }), el("span", { className: "hash", textContent: evidence.fingerprint })]),
+        el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Evidence fingerprint (SHA-256)" }), el("span", { className: "hash", textContent: evidence.fingerprint }), copyButton(evidence.fingerprint, "Copy fingerprint")]),
         save,
       );
     });
@@ -473,6 +494,8 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
           el("span", { className: "when", textContent: formatDateTime(row.time) }),
           el("span", { className: "what", textContent: row.label }),
           link(shorten(row.txHash, 8, 6), explorerTxUrl(row.txHash), "hash"),
+          copyButton(row.txHash),
+          ...(row.label.startsWith("Reward claimed") && !options.sample ? [checkButton(row.txHash)] : []),
         ]),
       ),
     );

@@ -763,3 +763,13 @@ body {
 .inline-action {
   margin-right: var(--s2);
 }
+
+.activity .copy {
+  padding: 4px 12px;
+  font-size: 12px;
+}
+
+.kv .copy {
+  justify-self: start;
+  margin-top: var(--s1);
+}

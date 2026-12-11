@@ -32,6 +32,10 @@ export class MockCampaignClient implements CampaignClient {
     return this.address;
   }
 
+  disconnect(): void {
+    this.address = null;
+  }
+
   async getCampaign(): Promise<Campaign> {
     await this.delay();
     return { ...this.campaign };

@@ -114,6 +114,10 @@ export class ChainCampaignClient implements CampaignClient {
     return address;
   }
 
+  disconnect(): void {
+    this.session = null;
+  }
+
   async getCampaign(): Promise<Campaign> {
     const { deployment, utxo, datum } = await this.read();
     return toCampaign(deployment.campaignId, datum, utxo);

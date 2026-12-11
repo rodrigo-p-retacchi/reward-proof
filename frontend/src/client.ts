@@ -55,6 +55,7 @@ export type Reward = { index: number; amount: bigint; claimed: boolean } | null;
 export interface CampaignClient {
   connect(walletId: string): Promise<string>;
   disconnect(): void;
+  onProgress?: (message: string) => void;
   getCampaign(): Promise<Campaign>;
   getOverview(): Promise<Overview>;
   verifyClaim(txHash: string): Promise<ClaimEvidence>;

@@ -115,6 +115,8 @@ export class ChainCampaignClient implements CampaignClient {
     return address;
   }
 
+  onProgress?: (message: string) => void;
+
   disconnect(): void {
     this.session = null;
   }
@@ -178,6 +180,7 @@ export class ChainCampaignClient implements CampaignClient {
   }
 
   async claim(): Promise<string> {
+    this.onProgress?.("Preparing the claim and its proof…");
     const { deployment, contract, identity, utxo, datum } = await this.current();
     if (datum.phase.kind !== "proposed") throw new Error("No root has been published for this campaign.");
     const leaves = attributedLeaves(await this.resolved(deployment));
@@ -191,11 +194,13 @@ export class ChainCampaignClient implements CampaignClient {
   }
 
   async veto(): Promise<string> {
+    this.onProgress?.("Preparing the veto…");
     const { contract, utxo } = await this.current();
     return this.submit(await contract.veto(utxo));
   }
 
   async refund(): Promise<string> {
+    this.onProgress?.("Preparing the refund…");
     const { contract, utxo } = await this.current();
     return this.submit(await contract.refund(utxo));
   }
@@ -257,7 +262,9 @@ export class ChainCampaignClient implements CampaignClient {
   }
 
   private async submit(built: BuiltTx): Promise<string> {
+    this.onProgress?.("Waiting for your wallet to approve the transaction…");
     await built.sign();
+    this.onProgress?.("Submitting the transaction to the network…");
     await built.submit();
     return built.txHash;
   }

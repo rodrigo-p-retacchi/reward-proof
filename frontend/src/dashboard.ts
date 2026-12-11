@@ -238,8 +238,13 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
   function txAction(name: ActionName, target: HTMLElement, label: string, send: () => Promise<string>): () => void {
     return () =>
       void run(name, target, async () => {
-        showLoading(target, "Waiting for the wallet and the network…");
-        showTx(target, label, await send());
+        showLoading(target, "Preparing the transaction…");
+        client.onProgress = (message) => showLoading(target, message);
+        try {
+          showTx(target, label, await send());
+        } finally {
+          client.onProgress = undefined;
+        }
       });
   }
 

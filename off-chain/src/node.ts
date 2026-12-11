@@ -186,6 +186,21 @@ export function saveDeployment(
  * Wire up a provider (Yaci devnet or Demeter, per the environment) and a
  * mnemonic-backed MeshWallet. The wallet is initialized and ready to use.
  */
+export async function createWalletFromWords(
+  env: CampaignEnv,
+  provider: ChainProvider,
+  words: string[],
+): Promise<MeshWallet> {
+  const wallet = new MeshWallet({
+    networkId: env.networkId,
+    fetcher: provider,
+    submitter: provider,
+    key: { type: "mnemonic", words },
+  });
+  await wallet.init();
+  return wallet;
+}
+
 export async function createWalletFromEnv(env: CampaignEnv): Promise<{
   wallet: MeshWallet;
   provider: ChainProvider;
@@ -195,13 +210,7 @@ export async function createWalletFromEnv(env: CampaignEnv): Promise<{
   // 10 s), and a submit clears that cache, so the next build sees the UTxOs
   // the last one spent as gone.
   const provider = createProvider(env.provider);
-  const wallet = new MeshWallet({
-    networkId: env.networkId,
-    fetcher: provider,
-    submitter: provider,
-    key: { type: "mnemonic", words: env.mnemonic },
-  });
-  await wallet.init();
+  const wallet = await createWalletFromWords(env, provider, env.mnemonic);
   return { wallet, provider };
 }
 

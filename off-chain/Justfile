@@ -49,6 +49,19 @@ unpause: _install
 create budget dispute duration: _install
     npx tsx src/cli.ts create {{budget}} {{dispute}} {{duration}}
 
+# Create a quorum of three signers (this wallet and two generated ones). The
+# threshold is how many must approve a root. The generated seeds go to .env.
+quorum-init threshold: _install
+    npx tsx src/cli.ts quorum-init {{threshold}}
+
+# Register the quorum stake credential. Needed once, before its first use.
+quorum-register: _install
+    npx tsx src/cli.ts quorum-register
+
+# Create a campaign whose operator is the quorum from quorum.json.
+create-quorum budget dispute duration: _install
+    npx tsx src/cli.ts create {{budget}} {{dispute}} {{duration}} 2 quorum
+
 # Show the saved campaign's phase, balance and deadlines.
 show: _install
     npx tsx src/cli.ts show

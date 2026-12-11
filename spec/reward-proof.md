@@ -10,12 +10,23 @@ claim deadline, the sponsor takes back what is left.
 | Actor | Role |
 |---|---|
 | Sponsor | Creates and funds the campaign, vetoes roots, takes the refund. |
-| Operator | Publishes the Merkle root. |
+| Operator | Publishes the Merkle root. It is one key or a quorum script. |
 | User | Receives a reward. Anyone can submit the claim on their behalf. |
 | Admin | Can pause campaign creation and root publication through Settings. |
 
 Sponsor and operator are credentials: a key signs, a script runs as a
 withdrawal.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Funded: sponsor creates and funds
+    Funded --> Proposed: operator publishes the root
+    Proposed --> Vetoed: sponsor vetoes inside the dispute window
+    Vetoed --> Proposed: operator publishes a new root
+    Proposed --> Proposed: holder claims after the window
+    Funded --> [*]: sponsor refunds after the deadline
+    Proposed --> [*]: sponsor refunds what is left after the deadline
+```
 
 ## Assets
 
@@ -80,6 +91,21 @@ all of these hold:
 A receipt is a proof of payment. It does not prevent a second claim: the
 bitmap does. Anyone can burn a receipt they hold.
 
+### Quorum operator
+
+The operator credential can be the `quorum` stake script. It has two
+parameters: the list of signer key hashes and a threshold.
+
+- The withdraw handler passes when at least `threshold` signers are in the
+  required signers of the transaction. Each signer counts once.
+- The terms must be valid: every signer is a 28-byte key hash, the signers are
+  distinct, and the threshold is between 1 and the number of signers.
+- The publish handler accepts only the registration of the credential. It
+  refuses de-registration and delegation.
+- The stake credential must be registered once before it can be used.
+- The campaign validator is unchanged. A script operator is authorized by a
+  withdrawal from that script in the same transaction.
+
 ## Invariants
 
 1. One campaign NFT per seed. It never leaves the campaign state.
@@ -90,6 +116,7 @@ bitmap does. Anyone can burn a receipt they hold.
 6. The sponsor vetoes only inside the window, at most `max_vetoes` times.
 7. A published root always leaves at least `min_claim_window` to claim.
 8. The pause blocks Create and PublishRoot, never Claim or Refund.
+9. With a quorum operator, a root needs the approval of `threshold` distinct signers.
 
 ## Trust and limits
 
@@ -102,5 +129,5 @@ bitmap does. Anyone can burn a receipt they hold.
 
 ## Implementation
 
-`on-chain/validators/campaign.ak`, `on-chain/validators/receipt.ak` and
-`on-chain/lib/reward_proof/`.
+`on-chain/validators/campaign.ak`, `on-chain/validators/receipt.ak`,
+`on-chain/validators/quorum.ak` and `on-chain/lib/reward_proof/`.

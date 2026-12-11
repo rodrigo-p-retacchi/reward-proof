@@ -40,6 +40,7 @@ import {
   type SettingsRef,
 } from "./contract.js";
 import { buildTree, type Leaf as TreeLeaf } from "./merkle.js";
+import { quorumParts, type QuorumApproval } from "./quorum.js";
 import { chainTime } from "./settings.js";
 
 export const NO_STAKE = "00".repeat(28);
@@ -416,6 +417,7 @@ export class CampaignContract {
   async publishRoot(
     utxo: UTxO,
     root: { root: string; totalLeaves: number; totalAmount: bigint },
+    approval?: QuorumApproval,
   ): Promise<{ built: BuiltTx; disputeEnd: number }> {
     const datum = decodeDatum(utxo.output.plutusData!);
     const now = await chainTime(this.input.provider);
@@ -434,7 +436,7 @@ export class CampaignContract {
     };
     const built = await this.builder.build(
       [
-        authorizationParts(datum.operator, undefined),
+        approval ? quorumParts(datum.operator, approval) : authorizationParts(datum.operator, undefined),
         this.spendPart(utxo, (out) =>
           mConStr0([root.root, root.totalLeaves, root.totalAmount, out("campaign")]),
         ),

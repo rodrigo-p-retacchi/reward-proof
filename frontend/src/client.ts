@@ -24,8 +24,11 @@ export type RewardRow = {
 
 export type ActivityRow = { txHash: string; time: number; label: string };
 
+export type Operator = { kind: "key" | "script"; hash: string; threshold: number | null; signers: number | null };
+
 export type Overview = {
   campaign: Campaign;
+  operator: Operator;
   total: bigint | null;
   rewards: RewardRow[];
   activity: ActivityRow[];

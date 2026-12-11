@@ -8,10 +8,13 @@ export type AttributionManifest = {
   events?: LpEvent[];
 };
 
+export type QuorumInfo = { threshold: number; signers: string[] };
+
 export type PreprodDeployment = {
   campaignId: string;
   settings: SettingsDeployment;
   attribution: AttributionManifest;
+  quorum?: QuorumInfo;
 };
 
 export const DEPLOYMENT_PATH = "deployments/preprod.json";
@@ -81,6 +84,18 @@ function attribution(value: unknown): AttributionManifest {
   };
 }
 
+function quorum(value: unknown): QuorumInfo {
+  const info = record(value, "quorum");
+  if (!Array.isArray(info.signers) || !info.signers.every((s) => typeof s === "string" && HEX_56.test(s))) {
+    fail("quorum.signers must be a list of 56 hex characters.");
+  }
+  const threshold = info.threshold;
+  if (typeof threshold !== "number" || !Number.isInteger(threshold) || threshold < 1 || threshold > info.signers.length) {
+    fail("quorum.threshold must be between 1 and the number of signers.");
+  }
+  return { threshold, signers: info.signers as string[] };
+}
+
 export function parseDeployment(value: unknown): PreprodDeployment {
   const root = record(value, "the file");
   if (typeof root.campaignId !== "string" || !/^[0-9a-fA-F]{64}$/.test(root.campaignId)) {
@@ -90,6 +105,7 @@ export function parseDeployment(value: unknown): PreprodDeployment {
     campaignId: root.campaignId,
     settings: record(root.settings, "settings") as unknown as SettingsDeployment,
     attribution: attribution(root.attribution),
+    ...(root.quorum === undefined ? {} : { quorum: quorum(root.quorum) }),
   };
 }
 

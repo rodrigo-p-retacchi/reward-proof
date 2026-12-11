@@ -1,466 +1,92 @@
-import { explorerAddressUrl, explorerTxUrl, type CampaignClient, type Overview } from "./client.js";
 import { ChainCampaignClient } from "./client.chain.js";
-import { formatAda, formatCountdown, formatDateTime, formatShare, readableError } from "./format.js";
-import { shorten } from "./overview.js";
-import { canClaim, canRefund, canVeto, isSponsor, statusOf, STEPS, type Availability } from "./rules.js";
-import { findWallet, forgetWallet, recalledWallet, rememberWallet } from "./session.js";
-import { listWallets, paymentKeyHash } from "./wallet.js";
+import { mountDashboard, type Dashboard } from "./dashboard.js";
+import { createSample } from "./demo.js";
+import { el } from "./dom.js";
 
-const client: CampaignClient = new ChainCampaignClient();
+const app = document.querySelector<HTMLElement>("#app")!;
+let current: Dashboard | null = null;
 
-type ActionName = "connect" | "verify" | "claim" | "veto" | "refund";
+function clear(): void {
+  current?.stop();
+  current = null;
+  app.replaceChildren();
+}
 
-const state: {
-  address: string | null;
-  overview: Overview | null;
-  loadError: string | null;
-  busy: ActionName | null;
-} = { address: null, overview: null, loadError: null, busy: null };
-
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  props: Partial<HTMLElementTagNameMap[K]> = {},
-  children: (Node | string)[] = [],
-): HTMLElementTagNameMap[K] {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children);
+function button(text: string, className: string, onClick: () => void): HTMLButtonElement {
+  const node = el("button", { className, textContent: text });
+  node.addEventListener("click", onClick);
   return node;
 }
 
-function link(text: string, href: string, className = ""): HTMLAnchorElement {
-  return el("a", { textContent: text, href, target: "_blank", rel: "noopener noreferrer", className });
-}
-
-function card(title: string, ...children: (Node | string)[]): HTMLElement {
-  return el("section", { className: "card" }, [el("h2", { textContent: title }), ...children]);
-}
-
-const connectButton = el("button", { id: "connect-button", className: "btn secondary small", textContent: "Connect wallet" });
-const statusPill = el("span", { className: "pill plain", textContent: "Loading campaign…" });
-const loadError = el("div", { className: "result" });
-const verifyHero = el("button", { className: "btn", textContent: "Verify the root" });
-const contractLink = link("View the contract", "#", "btn secondary");
-
-const bigNumber = el("div", { className: "big skeleton", textContent: "…" });
-const subLine = el("div", { className: "sub" });
-const barFill = el("span");
-const bar = el("div", { className: "bar" }, [barFill]);
-const progressLine = el("div", { className: "label" });
-const disputeValue = el("div", { className: "value", textContent: "…" });
-const disputeNote = el("div", { className: "label" });
-const deadlineValue = el("div", { className: "value", textContent: "…" });
-const deadlineNote = el("div", { className: "label" });
-
-const stepsList = el(
-  "ol",
-  { className: "steps" },
-  STEPS.map((name) => el("li", { className: "step", textContent: name })),
-);
-
-const rewardsBody = el("tbody");
-const rewardsNote = el("p", { className: "hint" });
-
-const mineBody = el("div");
-const mineResult = el("div", { className: "result" });
-const claimButton = el("button", { className: "btn", textContent: "Claim reward" });
-const claimHint = el("p", { className: "hint" });
-
-const vetoButton = el("button", { className: "btn secondary", textContent: "Veto the root" });
-const vetoHint = el("p", { className: "hint" });
-const refundButton = el("button", { className: "btn secondary", textContent: "Refund the remaining budget" });
-const refundHint = el("p", { className: "hint" });
-const sponsorResult = el("div", { className: "result" });
-const sponsorCard = card(
-  "Sponsor controls",
-  el("p", { className: "hint", textContent: "Only the campaign sponsor sees this card." }),
-  vetoButton,
-  vetoHint,
-  refundButton,
-  refundHint,
-  sponsorResult,
-);
-
-const verifyButton = el("button", { className: "btn", textContent: "Recompute the root" });
-const verifyResult = el("div", { className: "result" });
-const verifyCard = card(
-  "Verify the split yourself",
-  el("p", {
-    className: "sub",
-    textContent:
-      "The operator publishes only a Merkle root. Your browser reads the LP token history from the chain, " +
-      "rebuilds the split and the root, and compares it with the one stored in the campaign.",
-  }),
-  verifyButton,
-  verifyResult,
-);
-
-const activityList = el("ul", { className: "activity" });
-const activityCard = card("Campaign activity", activityList);
-
-const walletDialog = el("dialog");
-
-const app = document.querySelector<HTMLElement>("#app")!;
-
-app.append(
-  el("header", { className: "topbar" }, [
-    el("div", { className: "brand" }, [
-      el("div", { className: "brand-mark" }, [el("span"), el("span"), el("span")]),
-      "reward-proof",
-    ]),
-    el("span", { className: "pill plain", textContent: "Cardano preprod" }),
-    el("div", { className: "spacer" }),
-    connectButton,
-  ]),
-  el("main", { className: "page" }, [
-    el("section", { className: "hero" }, [
-      statusPill,
-      el("h1", {}, ["Rewards anyone can ", el("em", { textContent: "verify" }), "."]),
-      el("p", {
-        className: "lead",
-        textContent:
-          "A sponsor funds a campaign. The reward split is published as a Merkle root that anyone can recompute " +
-          "from on-chain data. Each holder claims their own share with a proof.",
-      }),
-      el("div", { className: "actions" }, [verifyHero, contractLink]),
-      loadError,
-    ]),
-    el("section", { className: "panel stats" }, [
-      el("div", {}, [
-        el("div", { className: "label", textContent: "Still to claim" }),
-        bigNumber,
-        subLine,
-        bar,
-        progressLine,
-      ]),
-      el("div", { className: "timers" }, [
-        el("div", { className: "timer" }, [
-          el("div", { className: "label", textContent: "Dispute window" }),
-          disputeValue,
-          disputeNote,
+function showWelcome(): void {
+  clear();
+  app.append(
+    el("main", { className: "page welcome" }, [
+      el("section", { className: "hero" }, [
+        el("div", { className: "brand" }, [el("div", { className: "brand-mark" }, [el("span"), el("span"), el("span")]), "reward-proof"]),
+        el("h1", {}, ["Rewards anyone can ", el("em", { textContent: "verify" }), "."]),
+        el("p", {
+          className: "lead",
+          textContent:
+            "A sponsor funds a campaign. The reward split is published as a Merkle root that anyone can recompute. " +
+            "Each holder claims their own share with a proof.",
+        }),
+        el("div", { className: "actions" }, [
+          button("Try with sample data", "btn", showSample),
+          button("Open the live campaign", "btn secondary", showLive),
         ]),
-        el("div", { className: "timer" }, [
-          el("div", { className: "label", textContent: "Claim deadline" }),
-          deadlineValue,
-          deadlineNote,
-        ]),
+        el("p", { className: "hint", textContent: "The sample runs in your browser. It needs no wallet and does not touch the chain." }),
       ]),
     ]),
-    stepsList,
-    el("div", { className: "columns" }, [
-      card(
-        "Rewards",
-        el("div", { className: "table-wrap" }, [
-          el("table", {}, [
-            el("thead", {}, [
-              el("tr", {}, [
-                el("th", { textContent: "#" }),
-                el("th", { textContent: "Holder" }),
-                el("th", { className: "num", textContent: "Share" }),
-                el("th", { className: "num", textContent: "Reward" }),
-                el("th", { className: "num", textContent: "Status" }),
-              ]),
-            ]),
-            rewardsBody,
-          ]),
-        ]),
-        rewardsNote,
-      ),
-      el("div", { className: "stack" }, [
-        el("section", { className: "card mine" }, [el("h2", { textContent: "Your reward" }), mineBody, claimButton, claimHint, mineResult]),
-        sponsorCard,
-      ]),
-    ]),
-    el("div", { className: "stack spaced" }, [verifyCard, activityCard]),
-  ]),
-  el("footer", {}, [
-    el("span", { textContent: "Built on Cardano preprod with Aiken and MeshJS." }),
-    link("Source code", "https://github.com/rodrigo-p-retacchi/reward-proof"),
-  ]),
-  walletDialog,
-);
-
-function showLoading(target: HTMLElement, text: string): void {
-  target.className = "result loading";
-  target.replaceChildren(text);
-}
-
-function showError(target: HTMLElement, error: unknown): void {
-  target.className = "result error";
-  target.replaceChildren(readableError(error));
-}
-
-function showTx(target: HTMLElement, label: string, txHash: string): void {
-  target.className = "result success";
-  target.replaceChildren(`${label} `, link("View the transaction", explorerTxUrl(txHash)));
-}
-
-async function loadOverview(): Promise<void> {
-  try {
-    state.overview = await client.getOverview();
-    state.loadError = null;
-  } catch (error) {
-    state.loadError = readableError(error);
-  }
-  renderData();
-  renderLive();
-}
-
-async function run(name: ActionName, target: HTMLElement, task: () => Promise<void>): Promise<void> {
-  if (state.busy) return;
-  state.busy = name;
-  renderLive();
-  try {
-    await task();
-  } catch (error) {
-    showError(target, error);
-  } finally {
-    state.busy = null;
-    await loadOverview();
-  }
-}
-
-function txAction(name: ActionName, target: HTMLElement, label: string, send: () => Promise<string>): () => void {
-  return () =>
-    void run(name, target, async () => {
-      showLoading(target, "Waiting for the wallet and the network…");
-      showTx(target, label, await send());
-    });
-}
-
-claimButton.addEventListener("click", txAction("claim", mineResult, "Reward claimed.", () => client.claim()));
-vetoButton.addEventListener("click", txAction("veto", sponsorResult, "Root vetoed.", () => client.veto()));
-refundButton.addEventListener("click", txAction("refund", sponsorResult, "Budget refunded.", () => client.refund()));
-
-function runVerify(): void {
-  void run("verify", verifyResult, async () => {
-    showLoading(verifyResult, "Reading the chain and recomputing the root…");
-    const { published, recomputed, matches } = await client.verifyRoot();
-    const attribution = state.overview?.attribution;
-    verifyResult.className = `result ${matches ? "ok success" : "bad error"}`;
-    verifyResult.replaceChildren(
-      el("div", { className: "verdict" }, [
-        el("span", { className: "icon", textContent: matches ? "✓" : "✕" }),
-        matches ? "The published root matches" : "The roots do not match",
-      ]),
-      el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Published on chain" }), el("span", { className: "hash", textContent: published })]),
-      el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Recomputed in your browser" }), el("span", { className: "hash", textContent: recomputed })]),
-      ...(attribution
-        ? [el("p", { className: "hint", textContent: `Built from ${attribution.events} LP token events (slots ${attribution.fromSlot} to ${attribution.toSlot}).` })]
-        : []),
-    );
-  });
-}
-
-verifyButton.addEventListener("click", runVerify);
-verifyHero.addEventListener("click", () => {
-  verifyCard.scrollIntoView({ behavior: "smooth", block: "center" });
-  runVerify();
-});
-
-function connect(walletId: string): void {
-  walletDialog.close();
-  void run("connect", mineResult, async () => {
-    showLoading(mineResult, "Connecting…");
-    state.address = await client.connect(walletId);
-    rememberWallet(localStorage, walletId);
-    mineResult.className = "result";
-    mineResult.replaceChildren();
-  });
-}
-
-async function openWallets(): Promise<void> {
-  let wallets: { id: string; name: string; icon: string }[] = [];
-  let failure: string | null = null;
-  try {
-    wallets = await listWallets();
-  } catch (error) {
-    failure = readableError(error);
-  }
-  const options = wallets.map((wallet) => {
-    const button = el("button", { className: "btn secondary" }, [el("img", { src: wallet.icon, alt: "" }), wallet.name]);
-    button.addEventListener("click", () => connect(wallet.id));
-    return button;
-  });
-  const close = el("button", { className: "btn secondary small", textContent: "Cancel" });
-  close.addEventListener("click", () => walletDialog.close());
-  walletDialog.replaceChildren(
-    el("h2", { textContent: "Choose a wallet" }),
-    el("div", { className: "wallet-list" }, options),
-    ...(options.length === 0
-      ? [el("p", { className: "hint", textContent: failure ?? "No CIP-30 wallet found. Install Eternl or Lace, set it to preprod and reload." })]
-      : []),
-    el("div", { className: "dialog-actions" }, [close]),
   );
-  walletDialog.showModal();
 }
 
-connectButton.addEventListener("click", () => {
-  if (state.busy !== null) return;
-  if (state.address === null) {
-    void openWallets();
-    return;
-  }
-  client.disconnect();
-  forgetWallet(localStorage);
-  state.address = null;
-  mineResult.className = "result";
-  mineResult.replaceChildren();
-  renderData();
-  renderLive();
-});
-
-async function restoreWallet(): Promise<void> {
-  const walletId = recalledWallet(localStorage);
-  if (walletId === null) return;
-  const wallet = await findWallet(walletId, listWallets).catch(() => null);
-  if (wallet === null) return;
-  state.busy = "connect";
-  renderLive();
-  try {
-    state.address = await client.connect(wallet.id);
-  } catch {
-    forgetWallet(localStorage);
-  } finally {
-    state.busy = null;
-    renderData();
-    renderLive();
-  }
+function showLive(): void {
+  clear();
+  current = mountDashboard(app, { client: new ChainCampaignClient(), now: Date.now });
 }
 
-function amountText(amount: bigint, unit: string): string {
-  return unit === "lovelace" ? `${formatAda(amount)} ADA` : `${amount.toString()} ${unit.slice(-8)}`;
-}
+function showSample(): void {
+  clear();
+  let time = 0;
+  const sample = createSample(Date.now(), () => time);
+  time = sample.timeline.funded;
 
-function renderData(): void {
-  const overview = state.overview;
-  loadError.className = state.loadError ? "result error" : "result";
-  loadError.replaceChildren(state.loadError ? `Could not load the campaign. ${state.loadError}` : "");
-  if (!overview) return;
-
-  contractLink.href = explorerAddressUrl(overview.contractAddress);
-  const myKey = state.address ? paymentKeyHash(state.address) : null;
-  const unit = overview.campaign.rewardUnit;
-  const total = overview.rewards.reduce((sum, row) => sum + row.amount, 0n);
-
-  rewardsBody.replaceChildren(
-    ...overview.rewards.map((row) =>
-      el("tr", {}, [
-        el("td", { className: "mono", textContent: String(row.index) }),
-        el("td", {}, [
-          link(shorten(row.address, 14, 8), explorerAddressUrl(row.address), "hash"),
-          ...(myKey !== null && myKey === row.pkh ? [el("span", { className: "you", textContent: "You" })] : []),
-        ]),
-        el("td", { className: "num mono", textContent: formatShare(row.amount, total) }),
-        el("td", { className: "num mono", textContent: amountText(row.amount, unit) }),
-        el("td", { className: `num ${row.claimed ? "status-claimed" : "status-open"}`, textContent: row.claimed ? "Claimed" : "Unclaimed" }),
-      ]),
-    ),
-  );
-  rewardsNote.textContent =
-    overview.rewards.length === 0
-      ? "No rewards to show yet."
-      : "Computed from on-chain LP token history. The claimed column comes from the bitmap in the campaign datum.";
-
-  activityList.replaceChildren(
-    ...[...overview.activity].reverse().map((row) =>
-      el("li", {}, [
-        el("span", { className: "when", textContent: formatDateTime(row.time) }),
-        el("span", { className: "what", textContent: row.label }),
-        link(shorten(row.txHash, 8, 6), explorerTxUrl(row.txHash), "hash"),
-      ]),
-    ),
-  );
-  if (overview.activity.length === 0) activityList.replaceChildren(el("li", {}, [el("span", { className: "hint", textContent: "No transactions found yet." })]));
-}
-
-function applyAvailability(button: HTMLButtonElement, hint: HTMLElement, availability: Availability, extra?: string): void {
-  const reason = !availability.allowed ? availability.reason : extra;
-  button.disabled = state.busy !== null || reason !== undefined;
-  hint.textContent = reason ?? "";
-}
-
-function renderLive(): void {
-  const now = Date.now();
-  const overview = state.overview;
-  const busy = state.busy !== null;
-
-  connectButton.textContent = state.address ? shorten(state.address, 12, 6) : "Connect wallet";
-  connectButton.title = state.address ? "Click to disconnect" : "";
-  connectButton.disabled = busy && state.address === null;
-  verifyButton.disabled = busy || overview?.campaign.root == null;
-  verifyHero.disabled = busy || overview?.campaign.root == null;
-
-  if (!overview) {
-    claimButton.hidden = true;
-    sponsorCard.hidden = true;
-    mineBody.replaceChildren(el("p", { className: "hint", textContent: "Loading…" }));
-    return;
-  }
-
-  const campaign = overview.campaign;
-  const claimedSum = overview.rewards.filter((r) => r.claimed).reduce((sum, r) => sum + r.amount, 0n);
-  const totalSum = overview.rewards.reduce((sum, r) => sum + r.amount, 0n);
-  const pending = overview.rewards.length > 0 && campaign.phase === "proposed" ? totalSum - claimedSum : campaign.balance;
-  const status = statusOf({ ...campaign, balance: pending }, now);
-  statusPill.className = `pill ${status.tone}`;
-  statusPill.textContent = status.label;
-
-  const budget = overview.total ?? campaign.balance;
-  const isAda = campaign.rewardUnit === "lovelace";
-  bigNumber.className = "big";
-  bigNumber.replaceChildren(isAda ? formatAda(pending) : pending.toString(), el("small", { textContent: isAda ? "ADA" : campaign.rewardUnit.slice(-8) }));
-  subLine.textContent = `of ${amountText(budget, campaign.rewardUnit)} in rewards`;
-  const ratio = totalSum === 0n ? 0 : Number((claimedSum * 1000n) / totalSum) / 10;
-  barFill.style.width = `${ratio}%`;
-  const claimedCount = overview.rewards.filter((r) => r.claimed).length;
-  progressLine.textContent = overview.rewards.length ? `${claimedCount} of ${overview.rewards.length} rewards claimed` : "No root published yet";
-
-  if (campaign.disputeEnd === null) {
-    disputeValue.textContent = "Not started";
-    disputeNote.textContent = "Starts when a root is published";
-  } else if (campaign.disputeEnd > now) {
-    disputeValue.textContent = formatCountdown(campaign.disputeEnd - now);
-    disputeNote.textContent = `Ends ${formatDateTime(campaign.disputeEnd)}. The sponsor can veto until then.`;
-  } else {
-    disputeValue.textContent = "Ended";
-    disputeNote.textContent = formatDateTime(campaign.disputeEnd);
-  }
-  if (campaign.claimDeadline > now) {
-    deadlineValue.textContent = formatCountdown(campaign.claimDeadline - now);
-    deadlineNote.textContent = `Ends ${formatDateTime(campaign.claimDeadline)}`;
-  } else {
-    deadlineValue.textContent = "Passed";
-    deadlineNote.textContent = formatDateTime(campaign.claimDeadline);
-  }
-
-  [...stepsList.children].forEach((item, index) => {
-    item.className = `step${index < status.step ? " done" : index === status.step ? " current" : ""}`;
+  const range = el("input", {
+    type: "range",
+    min: String(sample.timeline.funded),
+    max: String(sample.timeline.end),
+    step: "1000",
+    value: String(time),
   });
+  const clock = el("span", { className: "label mono" });
+  const stops = sample.stops.map((stop) => button(stop.label, "btn secondary small", () => setTime(stop.at)));
 
-  const myKey = state.address ? paymentKeyHash(state.address) : null;
-  const mine = myKey === null ? undefined : overview.rewards.find((row) => row.pkh === myKey);
-  if (state.address === null) {
-    claimButton.hidden = true;
-    claimHint.textContent = "";
-    mineBody.replaceChildren(el("p", { className: "hint", textContent: "Connect your wallet to see and claim your share." }));
-  } else if (!mine) {
-    claimButton.hidden = true;
-    claimHint.textContent = "";
-    mineBody.replaceChildren(el("p", { className: "hint", textContent: "This wallet has no reward in this campaign." }));
-  } else {
-    mineBody.replaceChildren(
-      el("div", { className: "amount", textContent: amountText(mine.amount, campaign.rewardUnit) }),
-      el("div", { className: "label", textContent: `Leaf ${mine.index}, ${formatShare(mine.amount, totalSum)} of the pool` }),
-    );
-    claimButton.hidden = false;
-    applyAvailability(claimButton, claimHint, canClaim(campaign, now), mine.claimed ? "Already claimed." : undefined);
+  function setTime(value: number): void {
+    time = value;
+    range.value = String(value);
+    clock.textContent = new Date(value).toLocaleTimeString();
+    current?.refresh();
   }
 
-  sponsorCard.hidden = !isSponsor(campaign, myKey);
-  applyAvailability(vetoButton, vetoHint, canVeto(campaign, now));
-  applyAvailability(refundButton, refundHint, canRefund(campaign, now));
+  range.addEventListener("input", () => setTime(Number(range.value)));
+
+  const panel = el("section", { className: "panel sample" }, [
+    el("div", { className: "sample-head" }, [el("h2", { textContent: "Move through time" }), clock]),
+    el("p", {
+      className: "hint",
+      textContent: "Sample data, with no wallet and no chain. Drag the slider or pick a step to see the status, the timers and the buttons change.",
+    }),
+    range,
+    el("div", { className: "sample-steps" }, stops),
+    el("div", { className: "actions" }, [
+      button("Start over", "btn secondary small", showSample),
+      button("Leave the sample", "btn secondary small", showWelcome),
+    ]),
+  ]);
+
+  current = mountDashboard(app, { client: sample.client, now: () => time, sample: true, walletId: "sample", above: [panel] });
+  clock.textContent = new Date(time).toLocaleTimeString();
 }
 
-void loadOverview().then(restoreWallet);
-setInterval(renderLive, 1000);
-setInterval(() => void loadOverview(), 30_000);
+showWelcome();

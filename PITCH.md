@@ -1,0 +1,48 @@
+# reward-proof
+
+Incentive campaigns on Cardano where every payout can be checked.
+
+## How it works
+
+1. A sponsor funds a campaign with a reward budget.
+2. An operator computes the reward split off-chain, reproducibly, and publishes its Merkle root on-chain.
+3. During a dispute window the sponsor can veto the root.
+4. Once the window closes, each user claims their own reward with an on-chain Merkle proof.
+5. After the claim deadline the sponsor takes back whatever was not claimed.
+
+## Problem
+
+Projects that run incentive campaigns (liquidity rewards, usage rewards, airdrops) usually compute who gets what in a private script and then send payments themselves. Users cannot check the numbers, the sponsor has to trust the operator, and paying many addresses one by one is slow and costly. reward-proof makes the split reproducible by anyone, gives the sponsor a veto before money moves, and lets each user pull their own reward instead of waiting for a push.
+
+## Who pays
+
+- The sponsor funds the reward budget and pays the campaign setup transactions.
+- Each user pays the fee of their own claim transaction.
+- Assumption: sponsors value verifiable distribution and the veto enough to pay a protocol fee on top of the budget.
+
+## Revenue model
+
+- Protocol fee per campaign, charged when the campaign is funded. Assumption: a flat or percentage fee is acceptable to sponsors; the level is not set yet.
+- Hosted attribution service: the operator side as a service that ingests campaign data, computes the split, builds the tree and publishes the root, so sponsors do not run it themselves.
+
+## Costs
+
+- Building and maintaining the on-chain validators, the off-chain library and the frontend.
+- Security audits of the validators before mainnet. Assumption: at least one external audit is required.
+- Running the hosted attribution service: chain data access (for example Blockfrost), compute and storage.
+- Support for sponsors setting up their first campaigns.
+
+## Risks
+
+- Validator bugs could lock or leak funds. Mitigated by audits, testnet runs and the sponsor refund path, but not removed.
+- A wrong attribution that the sponsor does not veto in time is final for that campaign.
+- The operator role is a point of trust and failure: it may not publish, or publish late.
+- Assumption: claim fees stay low enough that small rewards are still worth claiming.
+- Adoption depends on sponsors moving away from manual distribution.
+
+## Next steps
+
+- DEX integration: compute rewards directly from DEX activity such as liquidity provision.
+- Sharded budgets: split large campaigns across several budget outputs so many users can claim at the same time.
+- Finish the preprod frontend against the real chain client and run a pilot campaign.
+- External audit before mainnet.

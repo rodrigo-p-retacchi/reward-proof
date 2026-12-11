@@ -1,0 +1,43 @@
+{
+  "campaignId": "f2e4532b2432cc52291ed4b06e4edf26f7e3c54787bbc607ae989c0a16c6a43c",
+  "settings": {
+    "seedUtxo": {
+      "txHash": "dcc3dd6be4ef04097ae69f1f3fe6acd1dc2bcdd6307d1648625b790136227fab",
+      "outputIndex": 0
+    },
+    "authKeyHash": "a24cdb1b05a9da1d68456287adeec933316a853928212334899bfa44",
+    "applyDelay": 0
+  },
+  "attribution": {
+    "lpUnit": "demo-lp",
+    "fromSlot": 0,
+    "toSlot": 2,
+    "budget": "100000000",
+    "events": [
+      {
+        "txHash": "0000000000000000000000000000000000000000000000000000000000000001",
+        "slot": 1,
+        "mints": [
+          {
+            "pkh": "7ac74c037c2d770bccc9c62a7f8aac7dfe299b22f1a9a335242cb0d5",
+            "skh": "0c3d4f200c94a37ffc0dbb002b22f36af5f7a7453f56c520fbfead16",
+            "qty": "60"
+          }
+        ],
+        "burns": []
+      },
+      {
+        "txHash": "0000000000000000000000000000000000000000000000000000000000000002",
+        "slot": 2,
+        "mints": [
+          {
+            "pkh": "a24cdb1b05a9da1d68456287adeec933316a853928212334899bfa44",
+            "skh": "dcd4ffb1abcbda90123c34c3628e2bb244ad96f7ef8935628ca67f89",
+            "qty": "40"
+          }
+        ],
+        "burns": []
+      }
+    ]
+  }
+}

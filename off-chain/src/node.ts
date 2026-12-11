@@ -9,7 +9,7 @@ import {
   YaciProvider,
 } from "@meshsdk/core";
 
-import { GiftCardContract } from "./contract.js";
+import { CampaignContract } from "./campaign.js";
 import { chainTime, ProtocolSettings, type SettingsDeployment } from "./settings.js";
 
 // Node-only helpers: reading configuration from the environment, persisting the
@@ -38,9 +38,10 @@ export type ChainProvider = BlockfrostProvider | YaciProvider;
 
 export type ProviderConfig =
   | { kind: "yaci"; url: string; adminUrl?: string }
-  | { kind: "blockfrost"; url: string };
+  | { kind: "blockfrost"; url: string }
+  | { kind: "blockfrost-key"; projectId: string };
 
-export type GiftCardEnv = {
+export type CampaignEnv = {
   network: Network;
   networkId: 0 | 1;
   provider: ProviderConfig;
@@ -48,7 +49,7 @@ export type GiftCardEnv = {
 };
 
 export type EnvResult =
-  | { ok: true; env: GiftCardEnv }
+  | { ok: true; env: CampaignEnv }
   | { ok: false; missing: string[] };
 
 /**
@@ -82,9 +83,14 @@ export function loadEnv(
   if (indexerUrl) {
     const adminUrl = (process.env.YACI_ADMIN_URL ?? "").trim();
     provider = { kind: "yaci", url: indexerUrl, adminUrl: adminUrl || undefined };
+  } else if ((process.env.BLOCKFROST_PROJECT_ID ?? "").trim()) {
+    provider = {
+      kind: "blockfrost-key",
+      projectId: (process.env.BLOCKFROST_PROJECT_ID ?? "").trim(),
+    };
   } else {
     const apiKey = (process.env.DEMETER_API_KEY ?? "").trim();
-    if (!apiKey) missing.push("DEMETER_API_KEY (or start a local devnet: INDEXER_URL)");
+    if (!apiKey) missing.push("BLOCKFROST_PROJECT_ID, DEMETER_API_KEY (or start a local devnet: INDEXER_URL)");
     provider = {
       kind: "blockfrost",
       url: demeterUrl(network in NETWORK_IDS ? network : "preview", apiKey),
@@ -114,7 +120,7 @@ export function createProvider(config: ProviderConfig): ChainProvider {
       ? new YaciProvider(config.url, config.adminUrl)
       : new YaciProvider(config.url);
   }
-  // A URL (not a project id) selects Mesh's custom-endpoint mode.
+  if (config.kind === "blockfrost-key") return new BlockfrostProvider(config.projectId);
   return new BlockfrostProvider(config.url);
 }
 
@@ -126,7 +132,7 @@ export function createProvider(config: ProviderConfig): ChainProvider {
  * the latest block's time and slot.
  */
 export async function resolveNetwork(
-  env: GiftCardEnv,
+  env: CampaignEnv,
   provider: ChainProvider,
 ): Promise<NetworkInput> {
   if (env.provider.kind !== "yaci") return env.network;
@@ -180,7 +186,7 @@ export function saveDeployment(
  * Wire up a provider (Yaci devnet or Demeter, per the environment) and a
  * mnemonic-backed MeshWallet. The wallet is initialized and ready to use.
  */
-export async function createWalletFromEnv(env: GiftCardEnv): Promise<{
+export async function createWalletFromEnv(env: CampaignEnv): Promise<{
   wallet: MeshWallet;
   provider: ChainProvider;
 }> {
@@ -201,14 +207,14 @@ export async function createWalletFromEnv(env: GiftCardEnv): Promise<{
 
 /**
  * Wire up the provider, the wallet, the Settings instance in `deployment`, and
- * a GiftCardContract gated by it. Backend convenience; a frontend constructs
- * ProtocolSettings / GiftCardContract directly with its own wallet.
+ * a CampaignContract gated by it. Backend convenience; a frontend constructs
+ * ProtocolSettings / CampaignContract directly with its own wallet.
  */
-export async function createGiftCardContractFromEnv(options: {
-  env: GiftCardEnv;
+export async function createCampaignContractFromEnv(options: {
+  env: CampaignEnv;
   deployment: SettingsDeployment;
 }): Promise<{
-  contract: GiftCardContract;
+  contract: CampaignContract;
   settings: ProtocolSettings;
   wallet: MeshWallet;
   provider: ChainProvider;
@@ -218,7 +224,7 @@ export async function createGiftCardContractFromEnv(options: {
   const network = await resolveNetwork(env, provider);
 
   const settings = new ProtocolSettings({ provider, wallet, network, deployment });
-  const contract = new GiftCardContract({
+  const contract = new CampaignContract({
     provider,
     network,
     wallet,
@@ -272,7 +278,12 @@ export async function waitUntil(
   const ms = time - Date.now();
   if (ms > 0) await wait(ms);
   const deadline = Date.now() + timeoutMs;
-  while ((await chainTime(provider)) < time) {
+  for (;;) {
+    try {
+      if ((await chainTime(provider)) >= time) return;
+    } catch {
+      // transient provider error: retry until the deadline
+    }
     if (Date.now() > deadline) throw new Error("the chain did not advance in time");
     await wait(2000);
   }

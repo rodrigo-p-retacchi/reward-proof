@@ -123,6 +123,7 @@ export class MockCampaignClient implements CampaignClient {
 export function demoCampaign(now: number): Campaign {
   return {
     id: "demo",
+    sponsor: "00".repeat(28),
     phase: "proposed",
     rewardUnit: "lovelace",
     balance: 50_000_000n,

@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+import { loadDeployment, parseDeployment } from "./deployment.js";
+
+const holder = { pkh: "10".repeat(28), skh: "00".repeat(28), qty: "5" };
+const valid = {
+  campaignId: "ab".repeat(32),
+  settings: { seedUtxo: { txHash: "cd".repeat(32), outputIndex: 0 }, authKeyHash: "ef".repeat(28), applyDelay: 0 },
+  attribution: {
+    lpUnit: "aa".repeat(28) + "4c50",
+    fromSlot: 10,
+    toSlot: 20,
+    budget: "10000000",
+    events: [{ txHash: "12".repeat(32), slot: 12, mints: [holder], burns: [] }],
+  },
+};
+
+const response = (body: unknown, ok = true) =>
+  (async () => ({ ok, json: async () => body }) as Response) as unknown as typeof fetch;
+
+describe("parseDeployment", () => {
+  it("parses bigint strings back to bigint", () => {
+    const parsed = parseDeployment(valid);
+    expect(parsed.attribution.budget).toBe(10_000_000n);
+    expect(parsed.attribution.events[0]!.mints[0]!.qty).toBe(5n);
+  });
+
+  it("names the field that is wrong", () => {
+    expect(() => parseDeployment({ ...valid, campaignId: "x" })).toThrow("campaignId");
+    expect(() => parseDeployment({ ...valid, attribution: { ...valid.attribution, budget: 5 } })).toThrow(
+      "attribution.budget",
+    );
+    expect(() => parseDeployment({ ...valid, attribution: { ...valid.attribution, toSlot: 5 } })).toThrow("toSlot");
+    const badQty = { ...valid.attribution, events: [{ ...valid.attribution.events[0]!, mints: [{ ...holder, qty: "-1" }] }] };
+    expect(() => parseDeployment({ ...valid, attribution: badQty })).toThrow("attribution.events[0].mints[0].qty");
+    expect(() => parseDeployment({ ...valid, attribution: undefined })).toThrow("attribution");
+  });
+});
+
+describe("loadDeployment", () => {
+  it("explains a missing file", async () => {
+    await expect(loadDeployment(response({}, false))).rejects.toThrow("was not found");
+  });
+
+  it("loads a valid file", async () => {
+    expect((await loadDeployment(response(valid))).campaignId).toBe(valid.campaignId);
+  });
+});

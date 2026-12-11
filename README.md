@@ -32,6 +32,16 @@ The split is 600 LP for wallet A and 300 LP for wallet B, so wallet A gets 66.66
 
 The sponsor can take back the unclaimed budget and the 5 ADA reserve after the claim deadline (2026-12-18 21:14 UTC).
 
+A second campaign shows the claim receipt. The frontend points to it.
+
+| Step | Transaction |
+|---|---|
+| Create campaign (100 ADA) | [`9843693e…`](https://preprod.cardanoscan.io/transaction/9843693e3021b60b5db62477a6f9fded3ce55f3ad7fb9ae0b4d12200764bc835) |
+| Publish the root | [`68fcbe12…`](https://preprod.cardanoscan.io/transaction/68fcbe12a8e5f3d121e2aa6ce0ca6d8a80a87733c69d564102e88b6ccf253ff7) |
+| Claim 33.333333 ADA, with a receipt in the payout | [`ec2d29e9…`](https://preprod.cardanoscan.io/transaction/ec2d29e92b69f16436d3946aff6f47a4d2dd9c14a177e18a5534ede177de8b9c) |
+
+The receipt policy is `333d4bd4d6e609b1bc4fca909013e7a05a53263a36ed00ce9e3937f7`. Its asset name is `2319b66b0c910a43dfd01cefbf0ec501d7f5c1b5b2be9ec39c690ee0`. The claim deadline of this campaign is 2026-12-18 22:13 UTC.
+
 ## Architecture
 
 ```

@@ -18,7 +18,7 @@ export function rewardRows(leaves: RewardLeaf[], datum: CampaignDatum, networkId
   }));
 }
 
-function newlyClaimed(prev: CampaignDatum, next: CampaignDatum): number | null {
+export function newlyClaimed(prev: CampaignDatum, next: CampaignDatum): number | null {
   const bits = next.claimed.length * 4;
   for (let index = 0; index < bits; index++) {
     if (bitmapIsSet(next.claimed, index) && !(index < prev.claimed.length * 4 && bitmapIsSet(prev.claimed, index))) {

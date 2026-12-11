@@ -13,7 +13,8 @@ import {
   type CampaignDatum,
   type RewardLeaf,
 } from "reward-proof-off-chain";
-import type { ActivityRow, Campaign, CampaignClient, Overview, Reward } from "./client.js";
+import type { ActivityRow, Campaign, CampaignClient, ClaimEvidence, Overview, Reward } from "./client.js";
+import { checkClaim, type ChainBlock, type ChainTx } from "./claim-check.js";
 import { describeStep, rewardRows } from "./overview.js";
 import { loadDeployment, type AttributionManifest, type PreprodDeployment } from "./deployment.js";
 
@@ -153,6 +154,27 @@ export class ChainCampaignClient implements CampaignClient {
   async verifyRoot(): Promise<{ published: string; recomputed: string; matches: boolean }> {
     const { deployment, datum } = await this.read();
     return recomputeRoot(await this.resolved(deployment), datum);
+  }
+
+  async verifyClaim(txHash: string): Promise<ClaimEvidence> {
+    const hash = txHash.trim().toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error("A transaction hash has 64 hexadecimal characters.");
+    const { deployment, contract, datum } = await this.read();
+    const attribution = await this.resolved(deployment);
+    const [tx, info, latest]: [ChainTx, { block: string; block_height: number | null; block_time: number }, { height: number }] =
+      await Promise.all([
+        this.provider.get(`txs/${hash}/utxos`),
+        this.provider.get(`txs/${hash}`),
+        this.provider.get("blocks/latest"),
+      ]);
+    const block: ChainBlock = { hash: info.block, height: info.block_height ?? 0, time: info.block_time * 1000, latestHeight: latest.height };
+    return checkClaim(hash, tx, block, {
+      campaignId: deployment.campaignId,
+      campaignAddress: contract.scripts.address,
+      campaignPolicy: contract.scripts.policyId,
+      receiptPolicy: contract.scripts.receiptPolicyId,
+      rows: rewardRows(attributedLeaves(attribution), datum, PREPROD_NETWORK_ID),
+    });
   }
 
   async claim(): Promise<string> {

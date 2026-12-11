@@ -33,6 +33,23 @@ export type Overview = {
   attribution: { lpUnit: string; events: number; fromSlot: number; toSlot: number } | null;
 };
 
+export type ClaimCheck = { label: string; passed: boolean };
+
+export type ClaimEvidence = {
+  txHash: string;
+  campaignId: string;
+  index: number;
+  holder: string;
+  amount: bigint;
+  paid: bigint;
+  receipt: string | null;
+  blockHash: string;
+  blockHeight: number;
+  confirmations: number;
+  time: number;
+  checks: ClaimCheck[];
+};
+
 export type Reward = { index: number; amount: bigint; claimed: boolean } | null;
 
 export interface CampaignClient {
@@ -40,6 +57,7 @@ export interface CampaignClient {
   disconnect(): void;
   getCampaign(): Promise<Campaign>;
   getOverview(): Promise<Overview>;
+  verifyClaim(txHash: string): Promise<ClaimEvidence>;
   getMyReward(): Promise<Reward>;
   verifyRoot(): Promise<{ published: string; recomputed: string; matches: boolean }>;
   claim(): Promise<string>;

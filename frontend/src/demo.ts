@@ -1,4 +1,4 @@
-import type { Campaign, CampaignClient, Overview, Reward, RewardRow } from "./client.js";
+import type { Campaign, CampaignClient, ClaimEvidence, Overview, Reward, RewardRow } from "./client.js";
 import { MockCampaignClient, demoCampaign } from "./client.mock.js";
 import { addressOf } from "./overview.js";
 import { STEPS } from "./rules.js";
@@ -73,6 +73,10 @@ export class SampleClient implements CampaignClient {
     const overview = await this.inner.getOverview();
     const campaign = campaignAt(overview.campaign, this.timeline, this.now());
     return { ...overview, campaign, rewards: campaign.root === null ? [] : overview.rewards };
+  }
+
+  verifyClaim(txHash: string): Promise<ClaimEvidence> {
+    return this.inner.verifyClaim(txHash);
   }
 
   getMyReward(): Promise<Reward> {

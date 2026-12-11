@@ -229,7 +229,7 @@ export function treeFor(leaves: RewardLeaf[]) {
 export type CampaignInput = {
   provider: CampaignProvider;
   network: NetworkInput;
-  wallet: TxWallet;
+  wallet?: TxWallet;
   settings: SettingsRef;
   ttlMs?: number;
 };
@@ -287,6 +287,11 @@ export class CampaignContract {
     });
   }
 
+  private payer(): TxWallet {
+    if (this.input.wallet === undefined) throw new Error("Connect a wallet to build transactions.");
+    return this.input.wallet;
+  }
+
   private alignUp(time: number): number {
     const start = slotStart(this.builder, time);
     return start >= time ? start : this.builder.timeAt(this.builder.slotAt(time) + 1);
@@ -331,7 +336,7 @@ export class CampaignContract {
   async create(
     terms: CampaignTerms,
   ): Promise<{ built: BuiltTx; campaignId: string; unit: string }> {
-    const { utxos, changeAddress } = await this.builder.readPayer(this.input.wallet);
+    const { utxos, changeAddress } = await this.builder.readPayer(this.payer());
     const seed = utxos[0];
     if (seed === undefined) throw new Error("No UTxOs found in wallet");
     const keyHash = paymentKeyHash(changeAddress);
@@ -386,7 +391,7 @@ export class CampaignContract {
         await this.settingsPart(),
         validity({ until }),
       ],
-      { payer: this.input.wallet },
+      { payer: this.payer() },
     );
     return { built, campaignId, unit: nft };
   }
@@ -420,7 +425,7 @@ export class CampaignContract {
         await this.settingsPart(),
         validity({ until }),
       ],
-      { payer: this.input.wallet },
+      { payer: this.payer() },
     );
     return { built, disputeEnd };
   }
@@ -443,7 +448,7 @@ export class CampaignContract {
         this.continuation(utxo, next),
         validity({ until }),
       ],
-      { payer: this.input.wallet },
+      { payer: this.payer() },
     );
   }
 
@@ -495,7 +500,7 @@ export class CampaignContract {
         }),
         validity({ from, until }),
       ],
-      { payer: this.input.wallet },
+      { payer: this.payer() },
     );
   }
 
@@ -510,7 +515,7 @@ export class CampaignContract {
         this.mintPart("close", mConStr1([]), -1n, datum.campaignId),
         validity({ from }),
       ],
-      { payer: this.input.wallet },
+      { payer: this.payer() },
     );
   }
 }

@@ -26,3 +26,25 @@ export function readableError(error: unknown): string {
   if (typeof error === "string" && error) return error;
   return "Something went wrong. Try again.";
 }
+
+export function formatDateTime(ms: number): string {
+  return new Date(ms).toLocaleString(undefined, {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+export function formatAda(amount: bigint): string {
+  const cents = (amount + 5_000n) / 10_000n;
+  const whole = cents / 100n;
+  const fraction = (cents % 100n).toString().padStart(2, "0");
+  return `${whole.toLocaleString("en-US")}.${fraction}`;
+}
+
+export function formatShare(part: bigint, total: bigint): string {
+  if (total === 0n) return "0%";
+  const tenths = (part * 1000n) / total;
+  return `${(Number(tenths) / 10).toFixed(1)}%`;
+}

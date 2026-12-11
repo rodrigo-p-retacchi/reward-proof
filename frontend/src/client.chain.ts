@@ -3,6 +3,7 @@ import {
   attribute,
   bitmapIsSet,
   CampaignContract,
+  decodeDatum,
   fetchLpEvents,
   claimable,
   NO_STAKE,
@@ -12,7 +13,8 @@ import {
   type CampaignDatum,
   type RewardLeaf,
 } from "reward-proof-off-chain";
-import type { Campaign, CampaignClient, Reward } from "./client.js";
+import type { ActivityRow, Campaign, CampaignClient, Overview, Reward } from "./client.js";
+import { describeStep, rewardRows } from "./overview.js";
 import { loadDeployment, type AttributionManifest, type PreprodDeployment } from "./deployment.js";
 
 const NETWORK = "preprod";
@@ -84,6 +86,7 @@ export class ChainCampaignClient implements CampaignClient {
   private readonly load: () => Promise<PreprodDeployment>;
   private session: Session | null = null;
   private attribution: Promise<ResolvedAttribution> | null = null;
+  private viewer: Promise<{ deployment: PreprodDeployment; contract: CampaignContract }> | null = null;
 
   constructor(options: ChainClientOptions = {}) {
     this.provider = new BlockfrostProvider(options.blockfrostUrl ?? `${location.origin}/blockfrost`);
@@ -112,8 +115,27 @@ export class ChainCampaignClient implements CampaignClient {
   }
 
   async getCampaign(): Promise<Campaign> {
-    const { deployment, utxo, datum } = await this.current();
+    const { deployment, utxo, datum } = await this.read();
     return toCampaign(deployment.campaignId, datum, utxo);
+  }
+
+  async getOverview(): Promise<Overview> {
+    const { deployment, contract, utxo, datum } = await this.read();
+    const attribution = await this.resolved(deployment);
+    const leaves = attributedLeaves(attribution);
+    return {
+      campaign: toCampaign(deployment.campaignId, datum, utxo),
+      total: datum.phase.kind === "proposed" ? datum.phase.totalAmount : null,
+      rewards: rewardRows(leaves, datum, PREPROD_NETWORK_ID),
+      activity: await this.activity(contract, deployment.campaignId).catch(() => []),
+      contractAddress: contract.scripts.address,
+      attribution: {
+        lpUnit: attribution.lpUnit,
+        events: attribution.events.length,
+        fromSlot: attribution.fromSlot,
+        toSlot: attribution.toSlot,
+      },
+    };
   }
 
   async getMyReward(): Promise<Reward> {
@@ -125,7 +147,7 @@ export class ChainCampaignClient implements CampaignClient {
   }
 
   async verifyRoot(): Promise<{ published: string; recomputed: string; matches: boolean }> {
-    const { deployment, datum } = await this.current();
+    const { deployment, datum } = await this.read();
     return recomputeRoot(await this.resolved(deployment), datum);
   }
 
@@ -150,6 +172,49 @@ export class ChainCampaignClient implements CampaignClient {
   async refund(): Promise<string> {
     const { contract, utxo } = await this.current();
     return this.submit(await contract.refund(utxo));
+  }
+
+  private async read(): Promise<{
+    deployment: PreprodDeployment;
+    contract: CampaignContract;
+    utxo: UTxO;
+    datum: CampaignDatum;
+  }> {
+    const base = this.session ?? (await this.reader());
+    const found = await base.contract.fetchCampaign(base.deployment.campaignId);
+    if (!found) throw new Error(`Campaign ${base.deployment.campaignId} was not found on preprod.`);
+    return { deployment: base.deployment, contract: base.contract, ...found };
+  }
+
+  private reader(): Promise<{ deployment: PreprodDeployment; contract: CampaignContract }> {
+    this.viewer ??= this.load().then((deployment) => ({
+      deployment,
+      contract: new CampaignContract({
+        provider: this.provider,
+        network: NETWORK,
+        settings: settingsRefFor(deployment.settings, PREPROD_NETWORK_ID),
+      }),
+    }));
+    return this.viewer;
+  }
+
+  private async activity(contract: CampaignContract, campaignId: string): Promise<ActivityRow[]> {
+    const unit = contract.scripts.policyId + campaignId;
+    const txs: { tx_hash: string; block_time: number }[] = await this.provider.get(
+      `assets/${unit}/transactions?order=asc&count=100`,
+    );
+    const rows: ActivityRow[] = [];
+    let previous: CampaignDatum | null = null;
+    for (const tx of txs) {
+      const utxos = await this.provider.get(`txs/${tx.tx_hash}/utxos`);
+      const output = (utxos.outputs as { address: string; inline_datum?: string | null }[]).find(
+        (o) => o.address === contract.scripts.address && o.inline_datum,
+      );
+      const next = output ? decodeDatum(output.inline_datum!) : null;
+      rows.push({ txHash: tx.tx_hash, time: tx.block_time * 1000, label: describeStep(previous, next) });
+      previous = next;
+    }
+    return rows;
   }
 
   private resolved(deployment: PreprodDeployment): Promise<ResolvedAttribution> {

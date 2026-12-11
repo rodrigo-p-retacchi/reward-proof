@@ -1,10 +1,11 @@
-import type { Campaign, CampaignClient, Reward } from "./client.js";
+import type { Campaign, CampaignClient, Overview, Reward, RewardRow } from "./client.js";
 import { canClaim, canRefund, canVeto, type Availability } from "./rules.js";
 
 type RewardEntry = { index: number; amount: bigint; claimed: boolean };
 
 export type MockOptions = {
   campaign: Campaign;
+  rows?: RewardRow[];
   rewardFor?: (address: string) => { index: number; amount: bigint } | null;
   recomputedRoot?: string;
   connector?: (walletId: string) => Promise<string>;
@@ -34,6 +35,18 @@ export class MockCampaignClient implements CampaignClient {
   async getCampaign(): Promise<Campaign> {
     await this.delay();
     return { ...this.campaign };
+  }
+
+  async getOverview(): Promise<Overview> {
+    await this.delay();
+    return {
+      campaign: { ...this.campaign },
+      total: this.options.rows?.reduce((sum, row) => sum + row.amount, 0n) ?? null,
+      rewards: this.options.rows ?? [],
+      activity: [],
+      contractAddress: "addr_test1mock",
+      attribution: null,
+    };
   }
 
   async getMyReward(): Promise<Reward> {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Campaign } from "./client.js";
-import { canClaim, canRefund, canVeto, isSponsor } from "./rules.js";
+import { canClaim, canRefund, canVeto, isSponsor, statusOf } from "./rules.js";
 
 const base: Campaign = {
   id: "c1",
@@ -55,5 +55,18 @@ describe("isSponsor", () => {
     expect(isSponsor(base, "AB".repeat(28))).toBe(true);
     expect(isSponsor(base, "cd".repeat(28))).toBe(false);
     expect(isSponsor(base, null)).toBe(false);
+  });
+});
+
+describe("statusOf", () => {
+  const open: Campaign = { ...base, phase: "proposed", disputeEnd: 1000, claimDeadline: 5000, balance: 10n };
+
+  it("covers each phase", () => {
+    expect(statusOf({ ...open, phase: "funded" }, 0)).toMatchObject({ step: 0, tone: "neutral" });
+    expect(statusOf({ ...open, phase: "vetoed" }, 0)).toMatchObject({ step: 1, tone: "danger" });
+    expect(statusOf(open, 500)).toMatchObject({ label: "Dispute window open", step: 2 });
+    expect(statusOf(open, 1500)).toMatchObject({ label: "Claims open", step: 3, tone: "success" });
+    expect(statusOf({ ...open, balance: 0n }, 1500)).toMatchObject({ label: "All rewards claimed", step: 4 });
+    expect(statusOf(open, 6000)).toMatchObject({ label: "Closed, refund available", step: 4 });
   });
 });

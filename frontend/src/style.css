@@ -711,6 +711,8 @@ body {
   display: flex;
   flex-wrap: wrap;
   gap: var(--s2);
+}
+
 .actions.left {
   justify-content: flex-start;
   margin-top: var(--s3);

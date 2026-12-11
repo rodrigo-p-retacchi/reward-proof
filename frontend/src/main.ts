@@ -3,6 +3,7 @@ import { ChainCampaignClient } from "./client.chain.js";
 import { formatAda, formatCountdown, formatDateTime, formatShare, readableError } from "./format.js";
 import { shorten } from "./overview.js";
 import { canClaim, canRefund, canVeto, isSponsor, statusOf, STEPS, type Availability } from "./rules.js";
+import { findWallet, forgetWallet, recalledWallet, rememberWallet } from "./session.js";
 import { listWallets, paymentKeyHash } from "./wallet.js";
 
 const client: CampaignClient = new ChainCampaignClient();
@@ -261,6 +262,7 @@ function connect(walletId: string): void {
   void run("connect", mineResult, async () => {
     showLoading(mineResult, "Connecting…");
     state.address = await client.connect(walletId);
+    rememberWallet(localStorage, walletId);
     mineResult.className = "result";
     mineResult.replaceChildren();
   });
@@ -293,8 +295,37 @@ async function openWallets(): Promise<void> {
 }
 
 connectButton.addEventListener("click", () => {
-  if (state.address === null && state.busy === null) void openWallets();
+  if (state.busy !== null) return;
+  if (state.address === null) {
+    void openWallets();
+    return;
+  }
+  client.disconnect();
+  forgetWallet(localStorage);
+  state.address = null;
+  mineResult.className = "result";
+  mineResult.replaceChildren();
+  renderData();
+  renderLive();
 });
+
+async function restoreWallet(): Promise<void> {
+  const walletId = recalledWallet(localStorage);
+  if (walletId === null) return;
+  const wallet = await findWallet(walletId, listWallets).catch(() => null);
+  if (wallet === null) return;
+  state.busy = "connect";
+  renderLive();
+  try {
+    state.address = await client.connect(wallet.id);
+  } catch {
+    forgetWallet(localStorage);
+  } finally {
+    state.busy = null;
+    renderData();
+    renderLive();
+  }
+}
 
 function amountText(amount: bigint, unit: string): string {
   return unit === "lovelace" ? `${formatAda(amount)} ADA` : `${amount.toString()} ${unit.slice(-8)}`;
@@ -354,6 +385,7 @@ function renderLive(): void {
   const busy = state.busy !== null;
 
   connectButton.textContent = state.address ? shorten(state.address, 12, 6) : "Connect wallet";
+  connectButton.title = state.address ? "Click to disconnect" : "";
   connectButton.disabled = busy && state.address === null;
   verifyButton.disabled = busy || overview?.campaign.root == null;
   verifyHero.disabled = busy || overview?.campaign.root == null;
@@ -429,6 +461,6 @@ function renderLive(): void {
   applyAvailability(refundButton, refundHint, canRefund(campaign, now));
 }
 
-void loadOverview();
+void loadOverview().then(restoreWallet);
 setInterval(renderLive, 1000);
 setInterval(() => void loadOverview(), 30_000);

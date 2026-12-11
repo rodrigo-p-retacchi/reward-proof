@@ -37,6 +37,7 @@ export type Reward = { index: number; amount: bigint; claimed: boolean } | null;
 
 export interface CampaignClient {
   connect(walletId: string): Promise<string>;
+  disconnect(): void;
   getCampaign(): Promise<Campaign>;
   getOverview(): Promise<Overview>;
   getMyReward(): Promise<Reward>;

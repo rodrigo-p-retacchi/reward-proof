@@ -1,0 +1,89 @@
+# Reward campaign protocol
+
+A sponsor locks a budget. An operator publishes a Merkle root of the rewards,
+computed off-chain in a reproducible way. The sponsor can veto the root during
+a dispute window. After the window, each user claims with a proof. After the
+claim deadline, the sponsor takes back what is left.
+
+## Actors
+
+| Actor | Role |
+|---|---|
+| Sponsor | Creates and funds the campaign, vetoes roots, takes the refund. |
+| Operator | Publishes the Merkle root. |
+| User | Receives a reward. Anyone can submit the claim on their behalf. |
+| Admin | Can pause campaign creation and root publication through Settings. |
+
+Sponsor and operator are credentials: a key signs, a script runs as a
+withdrawal.
+
+## Assets
+
+- **Campaign NFT**: policy is the `campaign` script hash. Name is
+  `blake2b_256(serialise_data(seed))`, where `seed` is spent at creation.
+- **Reward**: ADA or one native token per campaign.
+
+## Datum
+
+| Field | Meaning |
+|---|---|
+| `campaign_id` | NFT name |
+| `sponsor`, `operator` | Credentials |
+| `reward_policy`, `reward_name` | Reward asset, both empty for ADA |
+| `reserve` | Lovelace that claims cannot take, for the minimum UTxO value |
+| `dispute_window` | Minimum time between publication and the first claim, ms |
+| `min_claim_window` | Minimum time left to claim after the dispute window, ms |
+| `claim_deadline` | Last moment to claim, POSIX ms |
+| `max_vetoes`, `vetoes` | Veto limit and count |
+| `phase` | `Funded`, `Proposed { root, total_leaves, total_amount, dispute_end }`, `Vetoed` |
+| `claimed` | Bitmap, one bit per leaf, most significant bit first |
+
+## Merkle tree
+
+```
+leaf = blake2b_256(0x00 ++ index:8 ++ pkh:28 ++ skh:28 ++ amount:16)
+node = blake2b_256(0x01 ++ left ++ right)
+```
+
+Integers are big endian. `skh` is 28 zero bytes when there is no stake key.
+The tree is padded with 32 zero bytes to the next power of two. The proof
+length is the tree depth for `total_leaves`.
+
+## Transactions
+
+| Action | Signed by | Time | Effect |
+|---|---|---|---|
+| Create | Sponsor | `claim_deadline >= upper + dispute_window + min_claim_window` | Spends the seed, mints the NFT, locks the budget |
+| PublishRoot | Operator | `dispute_end >= upper + dispute_window` and `dispute_end + min_claim_window <= claim_deadline` | `Funded` or `Vetoed` to `Proposed` |
+| Veto | Sponsor | `upper <= dispute_end` | `Proposed` to `Vetoed` |
+| Claim | Nobody required | `lower >= dispute_end` and `upper <= claim_deadline` | Sets the bit, pays the leaf address |
+| Refund | Sponsor | `lower > claim_deadline` | Burns the NFT, releases the funds |
+
+`lower` and `upper` are the finite bounds of the transaction validity range.
+
+The claim payment goes to the exact payment and stake credentials of the leaf,
+with the spent campaign output reference as inline datum.
+
+## Invariants
+
+1. One campaign NFT per seed. It never leaves the campaign state.
+2. The campaign output holds the NFT, the reward and ADA, with no other asset.
+3. Funds leave only through a proven claim or the refund after the deadline.
+4. Each leaf index is paid at most once.
+5. No claim happens before the dispute window ends.
+6. The sponsor vetoes only inside the window, at most `max_vetoes` times.
+7. A published root always leaves at least `min_claim_window` to claim.
+8. The pause blocks Create and PublishRoot, never Claim or Refund.
+
+## Trust and limits
+
+- The chain does not check that the root matches the attribution rules or that
+  the leaf amounts add up to `total_amount`. Anyone can recompute the root, and
+  the sponsor vetoes a wrong one. After the last veto, the next root stands.
+- A claim pays at most the budget above `reserve`.
+- One campaign UTxO allows one claim per block.
+- `total_leaves` is limited to 16384.
+
+## Implementation
+
+`on-chain/validators/campaign.ak` and `on-chain/lib/reward_proof/`.

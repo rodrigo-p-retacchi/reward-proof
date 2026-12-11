@@ -1,4 +1,4 @@
-import type { Campaign, CampaignClient, Overview, Reward, RewardRow } from "./client.js";
+import type { Campaign, CampaignClient, ClaimEvidence, Overview, Reward, RewardRow } from "./client.js";
 import { canClaim, canRefund, canVeto, type Availability } from "./rules.js";
 
 type RewardEntry = { index: number; amount: bigint; claimed: boolean };
@@ -50,6 +50,26 @@ export class MockCampaignClient implements CampaignClient {
       activity: [],
       contractAddress: "addr_test1mock",
       attribution: null,
+    };
+  }
+
+  async verifyClaim(txHash: string): Promise<ClaimEvidence> {
+    await this.delay();
+    const row = this.options.rows?.find((item) => item.claimed);
+    if (!row) throw new Error("This transaction does not record a claim.");
+    return {
+      txHash,
+      campaignId: this.campaign.id,
+      index: row.index,
+      holder: row.address,
+      amount: row.amount,
+      paid: row.amount,
+      receipt: null,
+      blockHash: "00".repeat(32),
+      blockHeight: 1,
+      confirmations: 1,
+      time: this.now(),
+      checks: [{ label: "Sample check", passed: true }],
     };
   }
 

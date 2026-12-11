@@ -1,5 +1,6 @@
 import { explorerAddressUrl, explorerTxUrl, type CampaignClient, type Overview } from "./client.js";
 import { ChainCampaignClient } from "./client.chain.js";
+import { downloadText, evidenceJson, makeEvidence } from "./evidence.js";
 import { formatAda, formatCountdown, formatDateTime, formatShare, readableError } from "./format.js";
 import { shorten } from "./overview.js";
 import { canClaim, canRefund, canVeto, isSponsor, statusOf, STEPS, type Availability } from "./rules.js";
@@ -36,6 +37,10 @@ function card(title: string, ...children: (Node | string)[]): HTMLElement {
 }
 
 const connectButton = el("button", { id: "connect-button", className: "btn secondary small", textContent: "Connect wallet" });
+const defaultLead =
+  "A sponsor funds a campaign. The reward split is published as a Merkle root that anyone can recompute " +
+  "from on-chain data. Each holder claims their own share with a proof.";
+const lead = el("p", { className: "lead", textContent: defaultLead });
 const statusPill = el("span", { className: "pill plain", textContent: "Loading campaign…" });
 const loadError = el("div", { className: "result" });
 const verifyHero = el("button", { className: "btn", textContent: "Verify the root" });
@@ -80,6 +85,7 @@ const sponsorCard = card(
   sponsorResult,
 );
 
+const evidenceButton = el("button", { className: "btn secondary", textContent: "Download evidence" });
 const verifyButton = el("button", { className: "btn", textContent: "Recompute the root" });
 const verifyResult = el("div", { className: "result" });
 const verifyCard = card(
@@ -90,8 +96,23 @@ const verifyCard = card(
       "The operator publishes only a Merkle root. Your browser reads the LP token history from the chain, " +
       "rebuilds the split and the root, and compares it with the one stored in the campaign.",
   }),
-  verifyButton,
+  el("div", { className: "actions left" }, [verifyButton, evidenceButton]),
   verifyResult,
+);
+
+const claimInput = el("input", { type: "text", className: "field mono", placeholder: "Paste a claim transaction hash", spellcheck: false });
+const claimCheckButton = el("button", { className: "btn", textContent: "Check this claim" });
+const claimCheckResult = el("div", { className: "result" });
+const claimCheckCard = card(
+  "Check a real claim",
+  el("p", {
+    className: "sub",
+    textContent:
+      "Paste the hash of a claim transaction. The page reads it from the chain and checks that it spent this campaign, " +
+      "paid the right holder and carried the receipt.",
+  }),
+  el("div", { className: "inline" }, [claimInput, claimCheckButton]),
+  claimCheckResult,
 );
 
 const activityList = el("ul", { className: "activity" });
@@ -115,12 +136,7 @@ app.append(
     el("section", { className: "hero" }, [
       statusPill,
       el("h1", {}, ["Rewards anyone can ", el("em", { textContent: "verify" }), "."]),
-      el("p", {
-        className: "lead",
-        textContent:
-          "A sponsor funds a campaign. The reward split is published as a Merkle root that anyone can recompute " +
-          "from on-chain data. Each holder claims their own share with a proof.",
-      }),
+      lead,
       el("div", { className: "actions" }, [verifyHero, contractLink]),
       loadError,
     ]),
@@ -170,7 +186,7 @@ app.append(
         sponsorCard,
       ]),
     ]),
-    el("div", { className: "stack spaced" }, [verifyCard, activityCard]),
+    el("div", { className: "stack spaced" }, [verifyCard, claimCheckCard, activityCard]),
   ]),
   el("footer", {}, [
     el("span", { textContent: "Built on Cardano preprod with Aiken and MeshJS." }),
@@ -255,6 +271,63 @@ verifyButton.addEventListener("click", runVerify);
 verifyHero.addEventListener("click", () => {
   verifyCard.scrollIntoView({ behavior: "smooth", block: "center" });
   runVerify();
+});
+
+async function runClaimCheck(): Promise<void> {
+  const hash = claimInput.value;
+  void run("verify", claimCheckResult, async () => {
+    showLoading(claimCheckResult, "Reading the transaction from the chain…");
+    const found = await client.verifyClaim(hash);
+    const evidence = await makeEvidence("reward-proof.claim.v1", {
+      campaignId: found.campaignId,
+      txHash: found.txHash,
+      leaf: found.index,
+      holder: found.holder,
+      amount: found.amount,
+      paid: found.paid,
+      receipt: found.receipt,
+      blockHash: found.blockHash,
+      blockHeight: found.blockHeight,
+      checks: found.checks,
+    });
+    const valid = found.checks.every((check) => check.passed);
+    const unit = state.overview?.campaign.rewardUnit ?? "lovelace";
+    const save = el("button", { className: "btn secondary small", textContent: "Download evidence" });
+    save.addEventListener("click", () => downloadText(`claim-${found.txHash.slice(0, 12)}.json`, evidenceJson(evidence)));
+    claimCheckResult.className = `result ${valid ? "ok success" : "bad error"}`;
+    claimCheckResult.replaceChildren(
+      el("div", { className: "verdict" }, [
+        el("span", { className: "icon", textContent: valid ? "✓" : "✕" }),
+        valid ? "Valid claim" : "Some checks failed",
+      ]),
+      el("ul", { className: "checks" }, found.checks.map((check) => el("li", { className: check.passed ? "pass" : "fail", textContent: `${check.passed ? "✓" : "✕"} ${check.label}` }))),
+      el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Holder" }), link(shorten(found.holder, 18, 10), explorerAddressUrl(found.holder), "hash")]),
+      el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Leaf and amount" }), el("span", { className: "mono", textContent: `#${found.index} · ${amountText(found.amount, unit)}` })]),
+      el("div", { className: "kv" }, [el("span", { className: "label", textContent: `Block ${found.blockHeight} · ${found.confirmations} confirmations · ${formatDateTime(found.time)}` }), link(shorten(found.txHash, 12, 8), explorerTxUrl(found.txHash), "hash")]),
+      el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Evidence fingerprint (SHA-256)" }), el("span", { className: "hash", textContent: evidence.fingerprint })]),
+      save,
+    );
+  });
+}
+
+claimCheckButton.addEventListener("click", () => void runClaimCheck());
+claimInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") void runClaimCheck();
+});
+
+evidenceButton.addEventListener("click", () => {
+  const overview = state.overview;
+  if (!overview) return;
+  void makeEvidence("reward-proof.campaign.v1", {
+    campaignId: overview.campaign.id,
+    contractAddress: overview.contractAddress,
+    root: overview.campaign.root,
+    totalAmount: overview.total,
+    claimDeadline: overview.campaign.claimDeadline,
+    rewards: overview.rewards.map((row) => ({ index: row.index, address: row.address, amount: row.amount, claimed: row.claimed })),
+    transactions: overview.activity.map((row) => ({ txHash: row.txHash, step: row.label })),
+    attribution: overview.attribution,
+  }).then((evidence) => downloadText(`campaign-${overview.campaign.id.slice(0, 12)}.json`, evidenceJson(evidence)));
 });
 
 function connect(walletId: string): void {
@@ -388,6 +461,8 @@ function renderLive(): void {
   connectButton.title = state.address ? "Click to disconnect" : "";
   connectButton.disabled = busy && state.address === null;
   verifyButton.disabled = busy || overview?.campaign.root == null;
+  evidenceButton.disabled = overview === null;
+  claimCheckButton.disabled = busy || overview === null;
   verifyHero.disabled = busy || overview?.campaign.root == null;
 
   if (!overview) {

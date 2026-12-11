@@ -1,7 +1,7 @@
 {
   "name": "reward-proof-off-chain",
   "version": "0.0.0",
-  "description": "Off-chain GiftCard + contracts-library Settings bindings for reward-proof — importable as a library",
+  "description": "Off-chain reward campaigns + contracts-library Settings bindings for reward-proof — importable as a library",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",

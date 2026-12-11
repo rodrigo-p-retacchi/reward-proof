@@ -2,6 +2,7 @@ export type Phase = "funded" | "proposed" | "vetoed";
 
 export type Campaign = {
   id: string;
+  sponsor: string;
   phase: Phase;
   rewardUnit: string;
   balance: bigint;

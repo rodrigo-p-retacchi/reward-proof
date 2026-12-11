@@ -27,3 +27,7 @@ export function canRefund(campaign: Campaign, now: number): Availability {
   if (now <= campaign.claimDeadline) return denied("Refunds open after the claim deadline.");
   return allowed;
 }
+
+export function isSponsor(campaign: Campaign, credentialHash: string | null): boolean {
+  return credentialHash !== null && credentialHash.toLowerCase() === campaign.sponsor.toLowerCase();
+}

@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { Campaign } from "./client.js";
-import { canClaim, canRefund, canVeto } from "./rules.js";
+import { canClaim, canRefund, canVeto, isSponsor } from "./rules.js";
 
 const base: Campaign = {
   id: "c1",
+  sponsor: "ab".repeat(28),
   phase: "proposed",
   rewardUnit: "lovelace",
   balance: 50n,
@@ -46,5 +47,13 @@ describe("canRefund", () => {
     expect(canRefund(base, 2_000).allowed).toBe(false);
     expect(canRefund(base, 2_001).allowed).toBe(true);
     expect(canRefund({ ...base, phase: "funded" }, 2_001).allowed).toBe(true);
+  });
+});
+
+describe("isSponsor", () => {
+  it("matches the sponsor credential hash regardless of case", () => {
+    expect(isSponsor(base, "AB".repeat(28))).toBe(true);
+    expect(isSponsor(base, "cd".repeat(28))).toBe(false);
+    expect(isSponsor(base, null)).toBe(false);
   });
 });

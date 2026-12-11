@@ -14,7 +14,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@meshsdk/core": "2.0.1"
+    "@meshsdk/core": "2.0.1",
+    "reward-proof-off-chain": "file:../off-chain"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

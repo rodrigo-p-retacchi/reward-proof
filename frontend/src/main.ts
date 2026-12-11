@@ -1,16 +1,11 @@
 import type { Campaign, CampaignClient, Reward } from "./client.js";
 import { explorerTxUrl } from "./client.js";
-import { MockCampaignClient, demoCampaign } from "./client.mock.js";
+import { ChainCampaignClient } from "./client.chain.js";
 import { formatAmount, formatCountdown, readableError } from "./format.js";
-import { canClaim, canRefund, canVeto, type Availability } from "./rules.js";
-import { DEMO_WALLET_ID, connectWallet, listWallets } from "./wallet.js";
+import { canClaim, canRefund, canVeto, isSponsor, type Availability } from "./rules.js";
+import { listWallets, paymentKeyHash } from "./wallet.js";
 
-const client: CampaignClient = new MockCampaignClient({
-  campaign: demoCampaign(Date.now()),
-  rewardFor: () => ({ index: 3, amount: 10_000_000n }),
-  connector: connectWallet,
-  latencyMs: 600,
-});
+const client: CampaignClient = new ChainCampaignClient();
 
 type ActionName = "connect" | "verify" | "claim" | "veto" | "refund";
 
@@ -58,6 +53,7 @@ const vetoResult = el("div", { className: "result" });
 const refundButton = el("button", { textContent: "Refund remaining budget", className: "secondary" });
 const refundHint = el("p", { className: "hint" });
 const refundResult = el("div", { className: "result" });
+const sponsorSection = section("Sponsor", vetoButton, vetoHint, vetoResult, refundButton, refundHint, refundResult);
 
 app.append(
   el("h1", { textContent: "reward-proof" }),
@@ -66,7 +62,7 @@ app.append(
   section("Campaign", statusGrid, rewardLine),
   section("Verify root", verifyButton, verifyResult),
   section("Claim", claimButton, claimHint, claimResult),
-  section("Sponsor", vetoButton, vetoHint, vetoResult, refundButton, refundHint, refundResult),
+  sponsorSection,
 );
 
 function showLoading(target: HTMLElement, text: string): void {
@@ -88,8 +84,10 @@ function showTx(target: HTMLElement, label: string, txHash: string): void {
 }
 
 async function refresh(): Promise<void> {
-  state.campaign = await client.getCampaign();
-  state.reward = state.address ? await client.getMyReward() : null;
+  if (state.address) {
+    state.campaign = await client.getCampaign();
+    state.reward = await client.getMyReward();
+  }
   render();
 }
 
@@ -153,11 +151,8 @@ async function renderWallets(): Promise<void> {
     button.addEventListener("click", () => connect(wallet.id));
     return button;
   });
-  const demo = el("button", { className: "secondary", textContent: "Demo wallet" });
-  demo.addEventListener("click", () => connect(DEMO_WALLET_ID));
   walletList.replaceChildren(
     ...(buttons.length ? buttons : [el("p", { className: "muted", textContent: "No CIP-30 wallet found in this browser." })]),
-    demo,
   );
 }
 
@@ -185,7 +180,14 @@ function render(): void {
 
   const campaign = state.campaign;
   if (!campaign) {
-    statusGrid.replaceChildren(el("p", { className: "muted", textContent: "Loading campaign…" }));
+    const text = state.address ? "Loading campaign…" : "Connect a wallet to load the campaign.";
+    statusGrid.replaceChildren(el("p", { className: "muted", textContent: text }));
+    rewardLine.textContent = "";
+    sponsorSection.hidden = true;
+    for (const [button, hint] of [[claimButton, claimHint], [vetoButton, vetoHint], [refundButton, refundHint]] as const) {
+      button.disabled = true;
+      hint.textContent = state.address ? "" : "Connect a wallet first.";
+    }
     return;
   }
 
@@ -208,6 +210,7 @@ function render(): void {
 
   const rewardIssue = !reward ? "This wallet has no reward to claim." : reward.claimed ? "Already claimed." : undefined;
   applyAvailability(claimButton, claimHint, canClaim(campaign, now), rewardIssue);
+  sponsorSection.hidden = !isSponsor(campaign, state.address ? paymentKeyHash(state.address) : null);
   applyAvailability(vetoButton, vetoHint, canVeto(campaign, now));
   applyAvailability(refundButton, refundHint, canRefund(campaign, now));
 }

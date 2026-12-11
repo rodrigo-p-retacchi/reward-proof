@@ -40,9 +40,14 @@ Projects that run incentive campaigns (liquidity rewards, usage rewards, airdrop
 - Assumption: claim fees stay low enough that small rewards are still worth claiming.
 - Adoption depends on sponsors moving away from manual distribution.
 
+## Status
+
+A demo campaign runs on preprod today: funded, root published, and two rewards claimed, one from the browser with a CIP-30 wallet and one from the command line. The transactions are listed in the README.
+
 ## Next steps
 
 - DEX integration: compute rewards directly from DEX activity such as liquidity provision.
 - Sharded budgets: split large campaigns across several budget outputs so many users can claim at the same time.
-- Finish the preprod frontend against the real chain client and run a pilot campaign.
+- Read LP mint and burn history from the chain, so the attribution data no longer comes from a manifest file.
+- Run a pilot campaign with a real DEX partner on preprod.
 - External audit before mainnet.

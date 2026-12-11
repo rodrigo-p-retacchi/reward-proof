@@ -1,9 +1,21 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+
+import { deserializeAddress } from "@meshsdk/core";
+
+import { attribute, type LpEvent } from "./attribution.js";
+import {
+  NO_STAKE,
+  type CampaignDatum,
+  claimable,
+  type RewardLeaf,
+  treeFor,
+} from "./campaign.js";
 import { getBundledValidators, hasBundledBlueprint } from "./contract.js";
 import {
-  createGiftCardContractFromEnv,
+  type CampaignEnv,
+  createCampaignContractFromEnv,
   createWalletFromEnv,
   DEPLOYMENT_FILE,
-  type GiftCardEnv,
   loadDeployment,
   loadEnv,
   resolveNetwork,
@@ -12,7 +24,7 @@ import {
   waitForTx,
   waitUntil,
 } from "./node.js";
-import { launchSettings } from "./settings.js";
+import { chainTime, launchSettings } from "./settings.js";
 
 // Runnable entry point for `just dev` / `npm start` and the Settings and gift
 // card commands. It submits real transactions when the blueprint is bundled and
@@ -23,8 +35,10 @@ import { launchSettings } from "./settings.js";
 //   npm start                                 # status: blueprint + env + settings
 //   npx tsx src/cli.ts settings-init [delayMs] # launch the Settings instance
 //   npx tsx src/cli.ts pause | unpause         # propose + apply the pause flag
-//   npx tsx src/cli.ts create <name> <lovelace>
-//   npx tsx src/cli.ts redeem <createTxHash>
+//   npx tsx src/cli.ts create <budgetLovelace> <disputeSec> <durationSec> [maxVetoes]
+//   npx tsx src/cli.ts publish <leaves.json>
+//   npx tsx src/cli.ts show | veto | refund
+//   npx tsx src/cli.ts claim <index> <leaves.json>
 
 async function printStatus(): Promise<void> {
   if (!hasBundledBlueprint()) {
@@ -35,10 +49,10 @@ async function printStatus(): Promise<void> {
     return;
   }
 
-  const { giftCard, redeem } = getBundledValidators();
+  const { mint, spend } = getBundledValidators();
   console.log("Bundled on-chain blueprint:");
-  console.log(`  gift_card (mint):  ${giftCard.length} hex chars`);
-  console.log(`  redeem    (spend): ${redeem.length} hex chars`);
+  console.log(`  campaign (mint):  ${mint.length} hex chars`);
+  console.log(`  campaign (spend): ${spend.length} hex chars`);
   console.log("");
 
   const env = loadEnv();
@@ -54,7 +68,7 @@ async function printStatus(): Promise<void> {
     console.log("  npx tsx src/cli.ts settings-init");
     return;
   }
-  const { settings } = await createGiftCardContractFromEnv({ env: env.env, deployment });
+  const { settings } = await createCampaignContractFromEnv({ env: env.env, deployment });
   try {
     const state = await settings.read();
     console.log(`Settings: pause_protocol = ${state.paused}`);
@@ -67,7 +81,7 @@ async function printStatus(): Promise<void> {
   }
 }
 
-function requireEnv(): GiftCardEnv {
+function requireEnv(): CampaignEnv {
   if (!hasBundledBlueprint()) {
     throw new Error(
       "No blueprint bundled. Build on-chain first: " +
@@ -93,7 +107,7 @@ async function connect() {
         "npx tsx src/cli.ts settings-init",
     );
   }
-  return createGiftCardContractFromEnv({ env, deployment });
+  return createCampaignContractFromEnv({ env, deployment });
 }
 
 async function settingsInit(applyDelay: number): Promise<void> {
@@ -121,7 +135,7 @@ async function settingsInit(applyDelay: number): Promise<void> {
 
   console.log("Settings launched with pause_protocol = false.");
   console.log(`  tx: ${txHash}`);
-  console.log(`  saved to ${DEPLOYMENT_FILE}; gift cards are bound to it.`);
+  console.log(`  saved to ${DEPLOYMENT_FILE}; campaigns are bound to it.`);
 }
 
 async function setPaused(paused: boolean): Promise<void> {
@@ -162,43 +176,182 @@ async function setPaused(paused: boolean): Promise<void> {
   console.log(`  tx: ${applyTx}`);
 }
 
-async function create(tokenName: string, lovelace: string): Promise<void> {
-  const { contract, wallet, provider } = await connect();
+const CAMPAIGN_FILE = "campaign.json";
+const RESERVE = 5_000_000n;
+const MIN_CLAIM_WINDOW_MS = 30_000;
 
-  const address = await wallet.getChangeAddress();
-  const topped = await topupOnDevnet(provider, address, "10000"); // 10,000 ADA
-  if (topped) console.log(`Funded ${address.slice(0, 20)}… from the devnet faucet.`);
-
-  const built = await contract.createGiftCard(tokenName, { lovelace: BigInt(lovelace) });
-  await built.sign(); // the wallet signs
-  await built.submit();
-  const { txHash } = built;
-  await waitForTx(provider, txHash, address);
-
-  console.log(`Gift card "${tokenName}" created.`);
-  console.log(`  tx: ${txHash}`);
-  console.log("Redeem it with:");
-  console.log(`  npx tsx src/cli.ts redeem ${txHash}`);
+function savedCampaignId(): string {
+  if (!existsSync(CAMPAIGN_FILE)) {
+    throw new Error(`No campaign (${CAMPAIGN_FILE} missing). Create one first.`);
+  }
+  return (JSON.parse(readFileSync(CAMPAIGN_FILE, "utf-8")) as { campaignId: string }).campaignId;
 }
 
-async function redeem(createTxHash: string): Promise<void> {
-  const { contract, provider, wallet } = await connect();
+function readLeaves(path: string): RewardLeaf[] {
+  const rows = JSON.parse(readFileSync(path, "utf-8")) as {
+    pkh: string;
+    skh: string;
+    amount: string;
+  }[];
+  return rows.map((row, index) => ({
+    index,
+    pkh: row.pkh,
+    skh: row.skh,
+    amount: BigInt(row.amount),
+  }));
+}
 
-  const giftCardUtxo = await contract.getGiftCardUtxo(createTxHash);
-  if (giftCardUtxo === undefined) {
-    throw new Error(
-      `No gift-card UTxO (output with an inline datum) found in tx ${createTxHash}.`,
-    );
-  }
-
-  const built = await contract.redeemGiftCard(giftCardUtxo);
+async function submit(
+  built: { sign(): Promise<unknown>; submit(): Promise<unknown>; txHash: string },
+  provider: Parameters<typeof waitForTx>[0],
+  address: string,
+): Promise<string> {
   await built.sign();
   await built.submit();
-  const { txHash } = built;
-  await waitForTx(provider, txHash, await wallet.getChangeAddress());
+  await waitForTx(provider, built.txHash, address);
+  return built.txHash;
+}
 
-  console.log("Gift card redeemed; assets released to your wallet.");
+async function loadCampaign() {
+  const ctx = await connect();
+  const found = await ctx.contract.fetchCampaign(savedCampaignId());
+  if (found === undefined) throw new Error("Campaign UTxO not found on chain");
+  return { ...ctx, ...found };
+}
+
+function describe(datum: CampaignDatum, balance: bigint): void {
+  console.log(`campaign ${datum.campaignId}`);
+  console.log(`  phase: ${datum.phase.kind}`);
+  console.log(`  claimable: ${balance}`);
+  console.log(`  vetoes: ${datum.vetoes}/${datum.maxVetoes}`);
+  console.log(`  claim deadline: ${new Date(datum.claimDeadline).toISOString()}`);
+  if (datum.phase.kind === "proposed") {
+    console.log(`  root: ${datum.phase.root}`);
+    console.log(`  dispute end: ${new Date(datum.phase.disputeEnd).toISOString()}`);
+  }
+}
+
+const MANIFEST_FILE = "../deployments/preprod.json";
+
+async function manifest(budget: string, holders: string[]): Promise<void> {
+  const deployment = loadDeployment();
+  if (deployment === null) throw new Error("No Settings deployment (settings.json missing).");
+  const campaignId = savedCampaignId();
+  const mints = holders.map((spec) => {
+    const [address, qty] = spec.split(":");
+    const { pubKeyHash, stakeCredentialHash } = deserializeAddress(address!);
+    if (!pubKeyHash) throw new Error(`${address} has no payment key`);
+    return { pkh: pubKeyHash, skh: stakeCredentialHash || NO_STAKE, qty: BigInt(qty!) };
+  });
+  const events: LpEvent[] = mints.map((holder, i) => ({
+    txHash: (i + 1).toString(16).padStart(64, "0"),
+    slot: i + 1,
+    mints: [holder],
+    burns: [],
+  }));
+  const options = { budget: BigInt(budget), fromSlot: 0, toSlot: events.length };
+  const leaves = attribute(events, options);
+  const text = (value: bigint) => value.toString();
+  const serialHolder = (h: LpEvent["mints"][number]) => ({ ...h, qty: text(h.qty) });
+  mkdirSync("../deployments", { recursive: true });
+  writeFileSync(
+    MANIFEST_FILE,
+    `${JSON.stringify(
+      {
+        campaignId,
+        settings: deployment,
+        attribution: {
+          lpUnit: "demo-lp",
+          fromSlot: options.fromSlot,
+          toSlot: options.toSlot,
+          budget: text(options.budget),
+          events: events.map((e) => ({
+            ...e,
+            mints: e.mints.map(serialHolder),
+            burns: e.burns.map(serialHolder),
+          })),
+        },
+      },
+      null,
+      2,
+    )}\n`,
+  );
+  writeFileSync(
+    "leaves.json",
+    `${JSON.stringify(leaves.map((l) => ({ pkh: l.pkh, skh: l.skh, amount: text(l.amount) })), null, 2)}\n`,
+  );
+  console.log(`${leaves.length} leaves, root ${treeFor(leaves).root}`);
+  console.log(`wrote ${MANIFEST_FILE} and leaves.json`);
+}
+
+async function create(args: string[]): Promise<void> {
+  const [budget, disputeSec, durationSec, maxVetoes] = args;
+  const { contract, wallet, provider } = await connect();
+  const address = await wallet.getChangeAddress();
+  if (await topupOnDevnet(provider, address, "10000")) {
+    console.log(`Funded ${address.slice(0, 20)}… from the devnet faucet.`);
+  }
+  const now = await chainTime(provider);
+  const { built, campaignId } = await contract.create({
+    budget: BigInt(budget!),
+    reserve: RESERVE,
+    disputeWindow: Number(disputeSec) * 1000,
+    minClaimWindow: MIN_CLAIM_WINDOW_MS,
+    claimDeadline: now + Number(durationSec) * 1000,
+    maxVetoes: Number(maxVetoes ?? "2"),
+  });
+  const txHash = await submit(built, provider, address);
+  writeFileSync(CAMPAIGN_FILE, `${JSON.stringify({ campaignId }, null, 2)}\n`);
+  console.log(`Campaign created: ${campaignId}`);
   console.log(`  tx: ${txHash}`);
+}
+
+async function show(): Promise<void> {
+  const { datum, utxo } = await loadCampaign();
+  describe(datum, claimable(datum, utxo));
+}
+
+async function publish(path: string): Promise<void> {
+  const { contract, provider, wallet, utxo } = await loadCampaign();
+  const leaves = readLeaves(path);
+  const tree = treeFor(leaves);
+  const total = leaves.reduce((sum, leaf) => sum + leaf.amount, 0n);
+  const { built, disputeEnd } = await contract.publishRoot(utxo, {
+    root: tree.root,
+    totalLeaves: leaves.length,
+    totalAmount: total,
+  });
+  const txHash = await submit(built, provider, await wallet.getChangeAddress());
+  console.log(`Root published: ${tree.root}`);
+  console.log(`  tx: ${txHash}`);
+  console.log(`  claims open at ${new Date(disputeEnd).toISOString()}`);
+}
+
+async function veto(): Promise<void> {
+  const { contract, provider, wallet, utxo } = await loadCampaign();
+  const built = await contract.veto(utxo);
+  const txHash = await submit(built, provider, await wallet.getChangeAddress());
+  console.log(`Root vetoed. tx: ${txHash}`);
+}
+
+async function claim(index: string, path: string): Promise<void> {
+  const { contract, provider, wallet, utxo, datum } = await loadCampaign();
+  const leaves = readLeaves(path);
+  const leaf = leaves[Number(index)];
+  if (leaf === undefined) throw new Error(`No leaf ${index} in ${path}`);
+  const proof = treeFor(leaves).proofFor(leaf.index);
+  await waitUntil(provider, contract.claimFrom(datum, await chainTime(provider)));
+  const built = await contract.claim(utxo, leaf, proof);
+  const txHash = await submit(built, provider, await wallet.getChangeAddress());
+  console.log(`Claimed ${leaf.amount} for ${leaf.pkh}. tx: ${txHash}`);
+}
+
+async function refund(): Promise<void> {
+  const { contract, provider, wallet, utxo, datum } = await loadCampaign();
+  await waitUntil(provider, datum.claimDeadline + 1000);
+  const built = await contract.refund(utxo);
+  const txHash = await submit(built, provider, await wallet.getChangeAddress());
+  console.log(`Campaign refunded. tx: ${txHash}`);
 }
 
 async function main(): Promise<void> {
@@ -224,21 +377,36 @@ async function main(): Promise<void> {
       await setPaused(false);
       break;
     case "create":
-      if (args.length < 2) {
-        throw new Error("usage: create <tokenName> <lovelace>");
+      if (args.length < 3) {
+        throw new Error("usage: create <budgetLovelace> <disputeSec> <durationSec> [maxVetoes]");
       }
-      await create(args[0]!, args[1]!);
+      await create(args);
       break;
-    case "redeem":
-      if (args.length < 1) {
-        throw new Error("usage: redeem <createTxHash>");
-      }
-      await redeem(args[0]!);
+    case "manifest":
+      if (args.length < 2) throw new Error("usage: manifest <budgetLovelace> <address:qty>...");
+      await manifest(args[0]!, args.slice(1));
+      break;
+    case "show":
+      await show();
+      break;
+    case "publish":
+      if (args.length < 1) throw new Error("usage: publish <leaves.json>");
+      await publish(args[0]!);
+      break;
+    case "veto":
+      await veto();
+      break;
+    case "claim":
+      if (args.length < 2) throw new Error("usage: claim <index> <leaves.json>");
+      await claim(args[0]!, args[1]!);
+      break;
+    case "refund":
+      await refund();
       break;
     default:
       throw new Error(
         `Unknown command "${command}". ` +
-          "Use: status | settings-init | pause | unpause | create | redeem",
+          "Use: status | settings-init | pause | unpause | create | manifest | show | publish | veto | claim | refund",
       );
   }
 }

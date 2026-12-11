@@ -30,8 +30,18 @@ const proxy: Record<string, ProxyOptions> = {
   },
 };
 
+const shims = (name: string) => fileURLToPath(new URL(`./node_modules/vite-plugin-node-polyfills/shims/${name}`, import.meta.url));
+
 export default defineConfig({
   plugins: [nodePolyfills()],
+  resolve: {
+    dedupe: ["@meshsdk/core"],
+    alias: {
+      "vite-plugin-node-polyfills/shims/buffer": shims("buffer"),
+      "vite-plugin-node-polyfills/shims/global": shims("global"),
+      "vite-plugin-node-polyfills/shims/process": shims("process"),
+    },
+  },
   server: { proxy },
   preview: { proxy },
 });

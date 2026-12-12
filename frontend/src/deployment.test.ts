@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loadDeployment, parseDeployment } from "./deployment.js";
+import { loadDeployment, parseDeployment, selectCampaignEntry } from "./deployment.js";
 
 const holder = { pkh: "10".repeat(28), skh: "00".repeat(28), qty: "5" };
 const valid = {
@@ -57,6 +57,21 @@ describe("parseDeployment", () => {
 
   it("parses optional includeTransfers flag", () => {
     expect(parseDeployment({ ...valid, attribution: { ...valid.attribution, includeTransfers: false } }).attribution.includeTransfers).toBe(false);
+  });
+
+  it("parses optional campaigns list and switches active entry", () => {
+    const secondId = "ff".repeat(32);
+    const parsed = parseDeployment({
+      ...valid,
+      campaigns: [
+        { label: "Active", campaignId: valid.campaignId, attribution: valid.attribution },
+        { label: "Settled", campaignId: secondId, attribution: { ...valid.attribution, includeTransfers: false } },
+      ],
+    });
+    expect(parsed.campaigns).toHaveLength(2);
+    const switched = selectCampaignEntry(parsed, secondId);
+    expect(switched.campaignId).toBe(secondId);
+    expect(switched.attribution.includeTransfers).toBe(false);
   });
 });
 

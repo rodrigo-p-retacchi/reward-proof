@@ -19,7 +19,7 @@ import {
 import type { ActivityRow, BreakdownRow, Campaign, CampaignClient, ClaimEvidence, Operator, Overview, Reward, RootCheck } from "./client.js";
 import { checkClaim, type ChainBlock, type ChainTx } from "./claim-check.js";
 import { addressOf, describeStep, rewardRows } from "./overview.js";
-import { loadDeployment, type AttributionManifest, type PreprodDeployment, type QuorumInfo } from "./deployment.js";
+import { loadDeployment, selectCampaignEntry, type AttributionManifest, type PreprodDeployment, type QuorumInfo } from "./deployment.js";
 import { requiredSignersFromTxCbor } from "./tx-signers.js";
 
 const NETWORK = "preprod";
@@ -34,6 +34,8 @@ export type ChainClientOptions = {
 type Identity = { pkh: string; skh: string };
 
 type Session = { deployment: PreprodDeployment; contract: CampaignContract; identity: Identity };
+
+type ActivityStep = { next: CampaignDatum | null };
 
 export function toCampaign(campaignId: string, datum: CampaignDatum, utxo: UTxO): Campaign {
   const proposed = datum.phase.kind === "proposed" ? datum.phase : null;
@@ -62,6 +64,8 @@ export async function resolveAttribution(
     ...manifest,
     events: await fetchLpEvents(fetcher, manifest.lpUnit, {
       includeTransfers: manifest.includeTransfers ?? true,
+      fromSlot: manifest.fromSlot,
+      toSlot: manifest.toSlot,
     }),
   };
 }
@@ -92,6 +96,7 @@ export function breakdownRows(manifest: ResolvedAttribution, networkId = PREPROD
     minted: entry.minted,
     burned: entry.burned,
     transferredOut: entry.transferredOut,
+    transferredIn: entry.transferredIn,
     net: entry.net,
     amount: entry.amount,
     eligible: entry.eligible,
@@ -125,8 +130,13 @@ export class ChainCampaignClient implements CampaignClient {
   private readonly provider: BlockfrostProvider;
   private readonly load: () => Promise<PreprodDeployment>;
   private session: Session | null = null;
-  private attribution: Promise<ResolvedAttribution> | null = null;
+  private selectedCampaignId: string | null = null;
+  private readonly attributions = new Map<string, Promise<ResolvedAttribution>>();
   private viewer: Promise<{ deployment: PreprodDeployment; contract: CampaignContract }> | null = null;
+  private manifest: Promise<PreprodDeployment> | null = null;
+  private readonly steps = new Map<string, ActivityStep>();
+  private readonly approvers = new Map<string, string[]>();
+  private readonly histories = new Map<string, { ref: string; rows: ActivityRow[] }>();
 
   constructor(options: ChainClientOptions = {}) {
     this.provider = new BlockfrostProvider(options.blockfrostUrl ?? `${location.origin}/blockfrost`);
@@ -141,7 +151,7 @@ export class ChainCampaignClient implements CampaignClient {
     const address = await wallet.getChangeAddress();
     const { pubKeyHash, stakeCredentialHash } = deserializeAddress(address);
     if (!pubKeyHash) throw new Error("The wallet address has no payment key.");
-    const deployment = await this.load();
+    const deployment = selectCampaignEntry(await this.deployment(), this.selectedCampaignId);
     const contract = new CampaignContract({
       provider: this.provider,
       network: NETWORK,
@@ -149,7 +159,6 @@ export class ChainCampaignClient implements CampaignClient {
       settings: settingsRefFor(deployment.settings, PREPROD_NETWORK_ID),
       ttlMs: TX_TTL_MS,
     });
-    this.attribution = null;
     this.session = { deployment, contract, identity: { pkh: pubKeyHash, skh: stakeCredentialHash || NO_STAKE } };
     return address;
   }
@@ -160,31 +169,80 @@ export class ChainCampaignClient implements CampaignClient {
     this.session = null;
   }
 
+  selectCampaign(campaignId: string): void {
+    if (this.selectedCampaignId === campaignId) return;
+    this.selectedCampaignId = campaignId;
+    if (this.session) {
+      this.session = {
+        ...this.session,
+        deployment: selectCampaignEntry(this.session.deployment, campaignId),
+      };
+    }
+  }
+
   async getCampaign(): Promise<Campaign> {
     const { deployment, utxo, datum } = await this.read();
     return toCampaign(deployment.campaignId, datum, utxo);
   }
 
   async getOverview(): Promise<Overview> {
-    const { deployment, contract, utxo, datum } = await this.read();
-    const attribution = await this.resolved(deployment);
-    const leaves = attributedLeaves(attribution);
+    const base = this.session ?? (await this.reader());
+    const deployment = selectCampaignEntry(base.deployment, this.selectedCampaignId);
+    const cachedHistory = this.histories.get(deployment.campaignId);
+    let found: { utxo: UTxO; datum: CampaignDatum } | undefined;
+    let attribution: ResolvedAttribution;
+    let activity: ActivityRow[];
+    if (cachedHistory) {
+      [found, attribution] = await Promise.all([
+        base.contract.fetchCampaign(deployment.campaignId),
+        this.resolved(deployment),
+      ]);
+      if (!found) throw new Error(`Campaign ${deployment.campaignId} was not found on preprod.`);
+      const ref = `${found.utxo.input.txHash}#${found.utxo.input.outputIndex}`;
+      activity =
+        cachedHistory.ref === ref
+          ? cachedHistory.rows
+          : (await this.activity(base.contract, deployment.campaignId, found.utxo, deployment.quorum?.signers).catch(() => ({ rows: [], complete: false }))).rows;
+    } else {
+      let fetched: { rows: ActivityRow[]; complete: boolean };
+      [found, attribution, fetched] = await Promise.all([
+        base.contract.fetchCampaign(deployment.campaignId),
+        this.resolved(deployment),
+        this.activity(base.contract, deployment.campaignId, undefined, deployment.quorum?.signers).catch(() => ({ rows: [], complete: false })),
+      ]);
+      if (!found) throw new Error(`Campaign ${deployment.campaignId} was not found on preprod.`);
+      activity = fetched.rows;
+      const ref = `${found.utxo.input.txHash}#${found.utxo.input.outputIndex}`;
+      if (fetched.complete && activity.length > 0 && activity[activity.length - 1]!.txHash === found.utxo.input.txHash) {
+        this.histories.set(deployment.campaignId, { ref, rows: activity });
+      }
+    }
+    const { utxo, datum } = found;
     const operator = operatorView(datum.operator, deployment.quorum);
-    const activity = await this.activity(contract, deployment.campaignId, operator.quorumSigners).catch(() => []);
-    const latestPublish = [...activity].reverse().find((row) => row.label === "Root published" && row.signers && row.signers.length > 0);
+    const leaves = attributedLeaves(attribution);
+    const allowedSigners = operator.quorumSigners ? new Set(operator.quorumSigners) : null;
+    const cleanActivity: ActivityRow[] = allowedSigners
+      ? activity.map((row) =>
+          row.signers ? { ...row, signers: row.signers.filter((s) => allowedSigners.has(s)) } : row,
+        )
+      : activity.map(({ signers: _s, ...row }) => row);
+    const latestPublish = [...cleanActivity].reverse().find((row) => row.label === "Root published" && row.signers && row.signers.length > 0);
     return {
       campaign: toCampaign(deployment.campaignId, datum, utxo),
       operator: latestPublish?.signers ? { ...operator, approvedBy: latestPublish.signers } : operator,
       total: datum.phase.kind === "proposed" ? datum.phase.totalAmount : null,
       rewards: rewardRows(leaves, datum, PREPROD_NETWORK_ID),
-      activity,
-      contractAddress: contract.scripts.address,
+      activity: cleanActivity,
+      contractAddress: base.contract.scripts.address,
       attribution: {
         lpUnit: attribution.lpUnit,
         events: attribution.events.length,
         fromSlot: attribution.fromSlot,
         toSlot: attribution.toSlot,
       },
+      ...(deployment.campaigns && deployment.campaigns.length > 1
+        ? { campaigns: deployment.campaigns.map((c) => ({ id: c.campaignId, label: c.label })) }
+        : {}),
     };
   }
 
@@ -255,13 +313,14 @@ export class ChainCampaignClient implements CampaignClient {
     datum: CampaignDatum;
   }> {
     const base = this.session ?? (await this.reader());
-    const found = await base.contract.fetchCampaign(base.deployment.campaignId);
-    if (!found) throw new Error(`Campaign ${base.deployment.campaignId} was not found on preprod.`);
-    return { deployment: base.deployment, contract: base.contract, ...found };
+    const deployment = selectCampaignEntry(base.deployment, this.selectedCampaignId);
+    const found = await base.contract.fetchCampaign(deployment.campaignId);
+    if (!found) throw new Error(`Campaign ${deployment.campaignId} was not found on preprod.`);
+    return { deployment, contract: base.contract, ...found };
   }
 
   private reader(): Promise<{ deployment: PreprodDeployment; contract: CampaignContract }> {
-    this.viewer ??= this.load()
+    this.viewer ??= this.deployment()
       .then((deployment) => ({
         deployment,
         contract: new CampaignContract({
@@ -277,7 +336,23 @@ export class ChainCampaignClient implements CampaignClient {
     return this.viewer;
   }
 
-  private async activity(contract: CampaignContract, campaignId: string, quorumSigners?: string[]): Promise<ActivityRow[]> {
+  private deployment(): Promise<PreprodDeployment> {
+    this.manifest ??= this.load().catch((error: unknown) => {
+      this.manifest = null;
+      throw error;
+    });
+    return this.manifest;
+  }
+
+  private async activity(
+    contract: CampaignContract,
+    campaignId: string,
+    utxo?: UTxO,
+    quorumSigners?: string[],
+  ): Promise<{ rows: ActivityRow[]; complete: boolean }> {
+    const ref = utxo ? `${utxo.input.txHash}#${utxo.input.outputIndex}` : null;
+    const cached = this.histories.get(campaignId);
+    if (ref && cached?.ref === ref) return { rows: cached.rows, complete: true };
     const unit = contract.scripts.policyId + campaignId;
     const txs: { tx_hash: string; block_time: number }[] = [];
     for (let page = 1; page <= 10; page++) {
@@ -288,42 +363,81 @@ export class ChainCampaignClient implements CampaignClient {
       if (batch.length < 100) break;
     }
     const allowed = quorumSigners ? new Set(quorumSigners) : null;
-    const rows: ActivityRow[] = [];
+    const stepList = await Promise.all(txs.map((tx) => this.step(contract, unit, tx.tx_hash)));
+    const draft: { txHash: string; time: number; label: string }[] = [];
     let previous: CampaignDatum | null = null;
-    for (const tx of txs) {
-      const utxos = await this.provider.get(`txs/${tx.tx_hash}/utxos`);
-      const output = (utxos.outputs as { address: string; inline_datum?: string | null; amount: { unit: string }[] }[]).find(
-        (o) => o.address === contract.scripts.address && o.inline_datum && o.amount.some((a) => a.unit === unit),
-      );
-      let next: CampaignDatum | null = null;
-      try {
-        next = output ? decodeDatum(output.inline_datum!) : null;
-      } catch {
-        next = null;
-      }
-      const label = describeStep(previous, next);
-      let signers: string[] | undefined;
-      if (label === "Root published" && allowed !== null) {
-        try {
-          const raw: { cbor?: string } = await this.provider.get(`txs/${tx.tx_hash}/cbor`);
-          const found = raw.cbor ? requiredSignersFromTxCbor(raw.cbor).filter((s) => allowed.has(s)) : [];
-          if (found.length > 0) signers = found;
-        } catch {
-          signers = undefined;
-        }
-      }
-      rows.push({ txHash: tx.tx_hash, time: tx.block_time * 1000, label, ...(signers ? { signers } : {}) });
+    for (let i = 0; i < txs.length; i++) {
+      const tx = txs[i]!;
+      const { next } = stepList[i]!;
+      draft.push({ txHash: tx.tx_hash, time: tx.block_time * 1000, label: describeStep(previous, next) });
       previous = next;
     }
-    return rows;
+    let complete = txs.length > 0 && (utxo === undefined || txs[txs.length - 1]!.tx_hash === utxo.input.txHash);
+    const rows: ActivityRow[] =
+      allowed === null
+        ? draft
+        : await Promise.all(
+            draft.map(async (row) => {
+              if (row.label !== "Root published") return row;
+              const required = await this.requiredSigners(row.txHash);
+              if (required === null) complete = false;
+              const found = required ? required.filter((s) => allowed.has(s)) : [];
+              return found.length > 0 ? { ...row, signers: found } : row;
+            }),
+          );
+    if (ref && complete) this.histories.set(campaignId, { ref, rows });
+    else if (ref) this.histories.delete(campaignId);
+    return { rows, complete };
+  }
+
+  private async step(contract: CampaignContract, unit: string, txHash: string): Promise<ActivityStep> {
+    const known = this.steps.get(txHash);
+    if (known) return known;
+    const utxos = await this.provider.get(`txs/${txHash}/utxos`);
+    const output = (utxos.outputs as { address: string; inline_datum?: string | null; amount: { unit: string }[] }[]).find(
+      (o) => o.address === contract.scripts.address && o.inline_datum && o.amount.some((a) => a.unit === unit),
+    );
+    let next: CampaignDatum | null = null;
+    try {
+      next = output ? decodeDatum(output.inline_datum!) : null;
+    } catch {
+      next = null;
+    }
+    const step = { next };
+    this.steps.set(txHash, step);
+    return step;
+  }
+
+  private async requiredSigners(txHash: string): Promise<string[] | null> {
+    const known = this.approvers.get(txHash);
+    if (known) return known;
+    let raw: { cbor?: string };
+    try {
+      raw = await this.provider.get(`txs/${txHash}/cbor`);
+    } catch {
+      return null;
+    }
+    let found: string[];
+    try {
+      found = raw.cbor ? requiredSignersFromTxCbor(raw.cbor) : [];
+    } catch {
+      found = [];
+    }
+    this.approvers.set(txHash, found);
+    return found;
   }
 
   private resolved(deployment: PreprodDeployment): Promise<ResolvedAttribution> {
-    this.attribution ??= resolveAttribution(deployment.attribution, this.provider).catch((error: unknown) => {
-      this.attribution = null;
-      throw error;
-    });
-    return this.attribution;
+    const key = deployment.campaignId;
+    let pending = this.attributions.get(key);
+    if (!pending) {
+      pending = resolveAttribution(deployment.attribution, this.provider).catch((error: unknown) => {
+        this.attributions.delete(key);
+        throw error;
+      });
+      this.attributions.set(key, pending);
+    }
+    return pending;
   }
 
   private async current(): Promise<Session & { utxo: UTxO; datum: CampaignDatum }> {

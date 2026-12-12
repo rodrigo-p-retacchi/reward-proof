@@ -11,7 +11,7 @@
   "attribution": {
     "lpUnit": "66e79db2f7348df706229a3d033c8eb06992ecd9c2919b7539dcbef34c5044454d4f",
     "fromSlot": 0,
-    "toSlot": 141408127,
+    "toSlot": 141340450,
     "budget": "100000000"
   },
   "quorum": {
@@ -21,5 +21,44 @@
       "4332449e4d40d1c40230c20789e5f8b7093b9e0f78f670d442ee9135"
     ],
     "threshold": 2
-  }
+  },
+  "campaigns": [
+    {
+      "label": "Active · quorum + veto (6df71a2d…)",
+      "campaignId": "6df71a2d52e648ac4075871fa1443f302da1241b3a23fbeb4bfe40cfc1d3cc6d",
+      "attribution": {
+        "lpUnit": "66e79db2f7348df706229a3d033c8eb06992ecd9c2919b7539dcbef34c5044454d4f",
+        "fromSlot": 0,
+        "toSlot": 141340450,
+        "budget": "100000000"
+      },
+      "quorum": {
+        "signers": [
+          "a24cdb1b05a9da1d68456287adeec933316a853928212334899bfa44",
+          "136ef10b19192c0499a3e507309a54f236ceefd12ee3a491e5161964",
+          "4332449e4d40d1c40230c20789e5f8b7093b9e0f78f670d442ee9135"
+        ],
+        "threshold": 2
+      }
+    },
+    {
+      "label": "Settled · 2/2 claimed (ff064fd2…)",
+      "campaignId": "ff064fd238785348c8d607ec1fc3e7c36838e4589ed9aa9421362866195d4b4a",
+      "attribution": {
+        "lpUnit": "66e79db2f7348df706229a3d033c8eb06992ecd9c2919b7539dcbef34c5044454d4f",
+        "fromSlot": 0,
+        "toSlot": 141363752,
+        "budget": "100000000",
+        "includeTransfers": false
+      },
+      "quorum": {
+        "signers": [
+          "a24cdb1b05a9da1d68456287adeec933316a853928212334899bfa44",
+          "136ef10b19192c0499a3e507309a54f236ceefd12ee3a491e5161964",
+          "4332449e4d40d1c40230c20789e5f8b7093b9e0f78f670d442ee9135"
+        ],
+        "threshold": 2
+      }
+    }
+  ]
 }

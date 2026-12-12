@@ -26,6 +26,7 @@ stateDiagram-v2
     Proposed --> Proposed: holder claims after the window
     Funded --> [*]: sponsor refunds after the deadline
     Proposed --> [*]: sponsor refunds what is left after the deadline
+    Vetoed --> [*]: sponsor refunds after the deadline
 ```
 
 ## Assets
@@ -62,6 +63,31 @@ node = blake2b_256(0x01 ++ left ++ right)
 Integers are big endian. `skh` is 28 zero bytes when there is no stake key.
 The tree is padded with 32 zero bytes to the next power of two. The proof
 length is the tree depth for `total_leaves`.
+
+## Attribution
+
+The reward split comes from the history of one LP token (`lpUnit`) between
+`fromSlot` and `toSlot`, both included. A holder is a payment key hash and a
+stake key hash, as in the leaf.
+
+For each transaction that moves the LP token, the off-chain code compares the
+LP each holder puts in with the LP each holder gets back:
+
+- A mint adds to `minted` for the holders that receive the new LP.
+- A burn adds to `burned` for the holders that give it up.
+- Any other transfer adds to `transferredOut` for the holders that end with
+  less LP than they started with. Nobody is credited for LP they receive.
+
+`net = max(0, minted - burned - transferredOut)` and
+`amount = budget * net / sum(net)`, rounded down. A holder with an amount of
+zero gets no leaf. Leaves are sorted by payment key hash, then stake key hash,
+and indexed from 0. The rounding dust stays in the campaign and goes back to
+the sponsor with the refund.
+
+Example, from the current preprod campaign with 100 ADA: wallet A mints 600 LP.
+Wallet B mints 400, burns 100 and sends 50 to another wallet. The nets are 600
+and 250, so A gets 70.588235 ADA and B gets 29.411764 ADA. The wallet that
+received the 50 LP gets no credit for it.
 
 ## Transactions
 
@@ -157,11 +183,14 @@ parameters: the list of signer key hashes and a threshold.
   the sponsor must not publish.
 - ADA or tokens sent to the campaign address without the campaign NFT are
   locked forever. They do not affect the campaign.
-- Attribution counts LP mints and burns of each holder. It ignores transfers
-  between holders, so a holder who receives LP from someone else and burns it
-  can lower their own share. The split is reproducible from the chain, and
-  the sponsor can veto a root that looks gamed. Counting transfers is a next
-  step.
+- Attribution counts LP mints, burns and outgoing transfers inside the slot
+  window. It does not weigh time: LP minted one slot before `toSlot` counts
+  the same as LP held for the whole window. LP bought second-hand earns
+  nothing, and LP sent to a script, such as a farm, counts as sent away. The
+  split is reproducible from the chain, and the sponsor can veto a root that
+  looks gamed. Time weighting is a next step.
+- The off-chain code refuses a mint or burn transaction that moves LP through
+  a script address, or that moves other LP in the same transaction.
 - A reward leaf holds a key stake credential or none. An address with a
   script stake credential cannot be a reward holder.
 - The receipt is optional. A claim built by another tool can pay the leaf

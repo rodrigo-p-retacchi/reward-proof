@@ -94,6 +94,14 @@ The current campaign (`6df71a2d…`), which the frontend points to, exercises th
 
 70.588235 ADA remains open to claim for wallet A. The sponsor can take back what is left and the 12 ADA reserve after the claim deadline (2026-12-19 16:01 UTC).
 
+## Security properties
+
+- **Double satisfaction:** each claim payout must carry the spent campaign input's `OutputReference` as an inline datum (`on-chain/lib/reward_proof/campaign.ak`), so two campaigns cannot share one payout output.
+- **No double claims:** each claimed leaf sets its bit in an on-chain bitmap stored in the campaign datum and mints a unique receipt token (`on-chain/lib/reward_proof/receipt.ak`).
+- **No single-key root publishing:** a campaign operator can be a 2-of-3 quorum withdraw-zero script (`on-chain/lib/reward_proof/quorum.ak`), and the sponsor can veto any wrong root during the dispute window before claims open.
+- **Pause cannot freeze funds:** the protocol Settings pause flag blocks new campaign creation only; existing claims, vetoes and refunds remain open.
+- **API keys stay off the client:** `BLOCKFROST_PROJECT_ID` is injected server-side by the Vite dev proxy or Cloudflare Worker and never bundled into browser JS (verified by `frontend/src/bundle.secret.test.ts`).
+
 ## Architecture
 
 ```
@@ -171,7 +179,7 @@ just unpause
 
 ## Tests
 
-`just test` runs over 900 checks. They attack the project from four sides.
+`just test` runs more than 900 checks in four groups:
 
 | Layer | What it does | Where |
 |---|---|---|
@@ -185,7 +193,7 @@ To rebuild the Aiken parity cases, run `npx tsx scripts/gen-merkle-parity.ts` fr
 ## Design notes
 
 - The Merkle root is the only thing the operator publishes. Anyone can recompute it from the attribution data, so the sponsor can check it before it becomes final.
-- Outgoing LP transfers from a minter are deducted from their net position without crediting secondary recipients, preventing mint-transfer-burn gaming while keeping secondary purchases at zero.
+- LP a minter sends away is subtracted from their balance, and the receiver gets no credit for it. This blocks the mint, transfer, burn trick while keeping second-hand purchases at zero.
 - Claims need no signature. Anyone can submit a claim, and the payment always goes to the address in the leaf.
 - The bitmap in the datum stops a second claim of the same leaf.
 - The operator can be a quorum. It is a stake script that checks that at least `threshold` of its signers are in the required signers of the transaction. The campaign accepts it because a script operator is authorized by a withdrawal from that script. No change to the campaign validator was needed.

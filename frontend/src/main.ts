@@ -1,5 +1,49 @@
-import { ChainCampaignClient } from "./client.chain.js";
+import type { CampaignClient } from "./client.js";
 import { mountDashboard } from "./dashboard.js";
 
+function createLazyClient(): CampaignClient {
+  let instance: Promise<CampaignClient> | null = null;
+  let progress: ((message: string) => void) | undefined;
+  let selected: string | null = null;
+
+  const ready = (): Promise<CampaignClient> => {
+    instance ??= new Promise<void>((resolve) => setTimeout(resolve, 0))
+      .then(() => import("./client.chain.js"))
+      .then(({ ChainCampaignClient }) => {
+        const client = new ChainCampaignClient();
+        if (progress) client.onProgress = progress;
+        if (selected) client.selectCampaign(selected);
+        return client;
+      });
+    return instance;
+  };
+
+  return {
+    get onProgress() {
+      return progress;
+    },
+    set onProgress(fn) {
+      progress = fn;
+      if (instance) void instance.then((client) => (client.onProgress = fn));
+    },
+    connect: (walletId) => ready().then((c) => c.connect(walletId)),
+    disconnect: () => {
+      if (instance) void instance.then((c) => c.disconnect());
+    },
+    selectCampaign: (campaignId) => {
+      selected = campaignId;
+      if (instance) void instance.then((c) => c.selectCampaign?.(campaignId));
+    },
+    getCampaign: () => ready().then((c) => c.getCampaign()),
+    getOverview: () => ready().then((c) => c.getOverview()),
+    verifyClaim: (txHash) => ready().then((c) => c.verifyClaim(txHash)),
+    getMyReward: () => ready().then((c) => c.getMyReward()),
+    verifyRoot: () => ready().then((c) => c.verifyRoot()),
+    claim: () => ready().then((c) => c.claim()),
+    veto: () => ready().then((c) => c.veto()),
+    refund: () => ready().then((c) => c.refund()),
+  };
+}
+
 const app = document.querySelector<HTMLElement>("#app")!;
-mountDashboard(app, { client: new ChainCampaignClient(), now: Date.now });
+mountDashboard(app, { client: createLazyClient(), now: Date.now });

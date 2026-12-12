@@ -11,7 +11,11 @@ type TxAmount = { unit: string; quantity: string };
 type TxIo = { address: string; amount: TxAmount[] };
 type TxUtxos = { inputs: TxIo[]; outputs: TxIo[] };
 
-export type FetchLpEventsOptions = { includeTransfers?: boolean };
+export type FetchLpEventsOptions = {
+  includeTransfers?: boolean;
+  fromSlot?: number;
+  toSlot?: number;
+};
 
 export function identityOf(address: string): { pkh: string; skh: string } | null {
   let parts: ReturnType<typeof deserializeAddress>;
@@ -81,8 +85,16 @@ export function transferEventFromNets(
   const transfersOut = [...nets.values()]
     .filter((h) => h.qty < 0n)
     .map((h) => ({ ...h, qty: -h.qty }));
-  if (transfersOut.length === 0) return null;
-  return { txHash, slot, mints: [], burns: [], transfersOut };
+  const transfersIn = [...nets.values()].filter((h) => h.qty > 0n);
+  if (transfersOut.length === 0 && transfersIn.length === 0) return null;
+  return {
+    txHash,
+    slot,
+    mints: [],
+    burns: [],
+    transfersOut,
+    ...(transfersIn.length > 0 ? { transfersIn } : {}),
+  };
 }
 
 export function eventFromNets(
@@ -111,14 +123,18 @@ export async function fetchLpEvents(
   options: FetchLpEventsOptions = {},
 ): Promise<LpEvent[]> {
   const includeTransfers = options.includeTransfers ?? true;
+  const { fromSlot, toSlot } = options;
   const history = await historyOf(fetcher, lpUnit);
   if (!includeTransfers) {
     const events: LpEvent[] = [];
     for (const row of history) {
-      const tx = await fetcher.get(`txs/${row.tx_hash}`);
+      const tx: { slot: number | string } = await fetcher.get(`txs/${row.tx_hash}`);
+      const slot = Number(tx.slot);
+      if (toSlot !== undefined && slot > toSlot) break;
+      if (fromSlot !== undefined && slot < fromSlot) continue;
       const utxos: TxUtxos = await fetcher.get(`txs/${row.tx_hash}/utxos`);
       events.push(
-        eventFromNets(row.tx_hash, Number(tx.slot), row.action, absolute(BigInt(row.amount)), netByHolder(utxos, lpUnit)),
+        eventFromNets(row.tx_hash, slot, row.action, absolute(BigInt(row.amount)), netByHolder(utxos, lpUnit)),
       );
     }
     return events;
@@ -143,19 +159,40 @@ export async function fetchLpEvents(
     }
   }
 
-  const events: LpEvent[] = [];
-  for (const txHash of txHashes) {
-    const tx = await fetcher.get(`txs/${txHash}`);
-    const utxos: TxUtxos = await fetcher.get(`txs/${txHash}/utxos`);
-    const row = byHash.get(txHash);
-    if (row !== undefined) {
-      events.push(
-        eventFromNets(txHash, Number(tx.slot), row.action, absolute(BigInt(row.amount)), netByHolder(utxos, lpUnit)),
+  const inWindow: { txHash: string; slot: number }[] = [];
+  if (fromSlot === undefined && toSlot === undefined) {
+    const slots = await Promise.all(txHashes.map(async (txHash) => ({ txHash, slot: Number((await fetcher.get(`txs/${txHash}`)).slot) })));
+    inWindow.push(...slots);
+  } else {
+    const BATCH = 4;
+    for (let i = 0; i < txHashes.length; i += BATCH) {
+      const slice = txHashes.slice(i, i + BATCH);
+      const batch = await Promise.all(
+        slice.map(async (txHash) => ({ txHash, slot: Number((await fetcher.get(`txs/${txHash}`)).slot) })),
       );
-    } else {
-      const transfer = transferEventFromNets(txHash, Number(tx.slot), netByHolder(utxos, lpUnit, true));
-      if (transfer !== null) events.push(transfer);
+      let passedEnd = false;
+      for (const item of batch) {
+        if (toSlot !== undefined && item.slot > toSlot) {
+          passedEnd = true;
+          break;
+        }
+        if (fromSlot === undefined || item.slot >= fromSlot) {
+          inWindow.push(item);
+        }
+      }
+      if (passedEnd) break;
     }
   }
-  return events;
+
+  const fetched = await Promise.all(
+    inWindow.map(async ({ txHash, slot }) => {
+      const utxos: TxUtxos = await fetcher.get(`txs/${txHash}/utxos`);
+      const row = byHash.get(txHash);
+      if (row !== undefined) {
+        return eventFromNets(txHash, slot, row.action, absolute(BigInt(row.amount)), netByHolder(utxos, lpUnit));
+      }
+      return transferEventFromNets(txHash, slot, netByHolder(utxos, lpUnit, true));
+    }),
+  );
+  return fetched.filter((event): event is LpEvent => event !== null);
 }

@@ -73,3 +73,7 @@ export function formatShare(part: bigint, total: bigint): string {
   const tenths = (part * 1000n) / total;
   return `${(Number(tenths) / 10).toFixed(1)}%`;
 }
+
+export function shorten(value: string, head = 10, tail = 6): string {
+  return value.length <= head + tail + 1 ? value : `${value.slice(0, head)}…${value.slice(-tail)}`;
+}

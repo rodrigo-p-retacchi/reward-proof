@@ -6,6 +6,7 @@ export type LpEvent = {
   mints: Holder[];
   burns: Holder[];
   transfersOut?: Holder[];
+  transfersIn?: Holder[];
 };
 
 export type Leaf = { index: number; pkh: string; skh: string; amount: bigint };
@@ -18,6 +19,7 @@ export type AttributionEntry = {
   minted: bigint;
   burned: bigint;
   transferredOut: bigint;
+  transferredIn: bigint;
   net: bigint;
   amount: bigint;
   eligible: boolean;
@@ -29,6 +31,7 @@ type Position = {
   minted: bigint;
   burned: bigint;
   transferredOut: bigint;
+  transferredIn: bigint;
 };
 
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -40,7 +43,7 @@ export function attributeBreakdown(events: LpEvent[], options: AttributionOption
   }
 
   const positions = new Map<string, Position>();
-  const record = (holder: Holder, field: "minted" | "burned" | "transferredOut"): void => {
+  const record = (holder: Holder, field: "minted" | "burned" | "transferredOut" | "transferredIn"): void => {
     if (holder.qty < 0n) {
       throw new RangeError("qty must not be negative");
     }
@@ -51,6 +54,7 @@ export function attributeBreakdown(events: LpEvent[], options: AttributionOption
       minted: 0n,
       burned: 0n,
       transferredOut: 0n,
+      transferredIn: 0n,
     };
     position[field] += holder.qty;
     positions.set(key, position);
@@ -68,6 +72,9 @@ export function attributeBreakdown(events: LpEvent[], options: AttributionOption
     }
     for (const holder of event.transfersOut ?? []) {
       record(holder, "transferredOut");
+    }
+    for (const holder of event.transfersIn ?? []) {
+      record(holder, "transferredIn");
     }
   }
 

@@ -22,14 +22,14 @@ The operator can be one key or a quorum, for example 2 of 3 signers. A quorum ne
 
 | Item | Value |
 |---|---|
-| Campaign script address | `addr_test1wzftay3yvv7qu60uwpkm4pemgr0e2as4fvg9dckegdqhtuczh7svr` |
-| Campaign policy id (= script hash) | `92be9224633c0e69fc706dba873b40df9576154b1056e2d9434175f3` |
+| Campaign script address | `addr_test1wrp753yrfqe73rf92cmx2eyzjx4xhl29mandwxzqr3u5rzg6v4a5a` |
+| Campaign policy id (= script hash) | `c3ea44834833e88d25563665648291aa6bfd45df66d718401c794189` |
 | Settings address | `addr_test1wq2cutg8x750wpdhgsce52xh8jyjz6ngv9dautuasrhvnvc4pt5cq` |
 | Settings NFT policy id | `158e2d0737a8f705b744319a28d73c89216a68615bde2f9d80eec9b3` |
-| Current campaign id (operator is a 2 of 3 quorum) | `df99638585123efc6065dfba5e080b576144987037197a0111c2c16fe9d14170` |
+| Current campaign id (operator is a 2 of 3 quorum) | `ff064fd238785348c8d607ec1fc3e7c36838e4589ed9aa9421362866195d4b4a` |
 | Quorum script hash | `1913bfc74815fc6940f864173171f3acbac268789af01284492bf03d` |
-| Receipt policy id | `333d4bd4d6e609b1bc4fca909013e7a05a53263a36ed00ce9e3937f7` |
-| First demo campaign id | `038c317a44b5c04ce7b69c8c48be5f6ca4060922dc0e7f479b9b736476c2a97f` |
+| Receipt policy id | `807fd8864d0517b22178a75fa2350af0d7794a91fa053eff1bfe7b24` |
+| First demo campaign id (previous validator) | `038c317a44b5c04ce7b69c8c48be5f6ca4060922dc0e7f479b9b736476c2a97f` |
 | Demo LP token (unit) | `66e79db2f7348df706229a3d033c8eb06992ecd9c2919b7539dcbef34c5044454d4f` |
 
 The reward split comes from the chain. Anyone can read the mint and burn history of the LP token from Blockfrost and recompute the root. The *Verify root* button in the frontend does exactly that.
@@ -70,13 +70,16 @@ A third campaign had both claims made with the receipt, one from the browser and
 | Claim 66.666666 ADA from the browser, with a receipt | [`983b9b7f…`](https://preprod.cardanoscan.io/transaction/983b9b7fcc25278c7b5729d0cd45b68baf9d3bf057407898b7c4d51d0c914637) |
 | Claim 33.333333 ADA from the CLI, with a receipt | [`4ef40b5b…`](https://preprod.cardanoscan.io/transaction/4ef40b5b8803f2be4d560423ea18dad0a3e844e714d809ebb7eb7429642638c8) |
 
-The current campaign has a 2 of 3 quorum as its operator. The root needs the approval of two of the three signers. The frontend points to this campaign (`df996385…`).
+The campaigns above ran with an earlier version of the campaign validator, so they live at another script address. The current validator makes create reserve time for every veto round. The current campaign has a 2 of 3 quorum as its operator. The root needs the approval of two of the three signers. The frontend points to this campaign (`ff064fd2…`).
 
 | Step | Transaction |
 |---|---|
 | Register the quorum stake credential | [`f0cd284b…`](https://preprod.cardanoscan.io/transaction/f0cd284b48baf423b572a6886b031c4dc40624a90448e54a5e6ec788dbe13a72) |
-| Create campaign with the quorum as operator (100 ADA) | [`6d0d3ad7…`](https://preprod.cardanoscan.io/transaction/6d0d3ad726c29bd79722498f682ff163bda57eb175604be9da4a98ce968b93f8) |
-| Publish the root with two approvals | [`24987381…`](https://preprod.cardanoscan.io/transaction/24987381bbac39ef72064b97b798a8fa53165264911484966eb44e4bcfbf71d3) |
+| Create campaign with the quorum as operator (100 ADA) | [`b8e46f92…`](https://preprod.cardanoscan.io/transaction/b8e46f92544f4afd3062bb9de01f0ea1c4e423e63e436f357a99160a7a0c0eea) |
+| Publish the root with two approvals | [`aa41fad8…`](https://preprod.cardanoscan.io/transaction/aa41fad89aa9c4190500544a53ae4d85bf654aa99c99769be77ada65bebbd8c1) |
+| Claim 33.333333 ADA from the CLI, with a receipt | [`9189d449…`](https://preprod.cardanoscan.io/transaction/9189d44979c9abd19511cbd6545836898a5b4e553e5a905a1f720238efd34035) |
+
+The sponsor can take back what is left and the 12 ADA reserve after the claim deadline (2026-12-18 03:42 UTC).
 
 ## Architecture
 

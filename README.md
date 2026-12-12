@@ -114,7 +114,7 @@ just clean
 
 ## Use the frontend
 
-1. Put your Blockfrost preprod project id in `off-chain/.env` as `BLOCKFROST_PROJECT_ID`. The dev server adds it to requests, so it never reaches the browser bundle.
+1. Copy `frontend/.env.example` to `frontend/.env.local` (or set `BLOCKFROST_PROJECT_ID` in `off-chain/.env.local`) with your Blockfrost preprod project id. The dev server adds it to requests, so it never reaches the browser bundle.
 2. Run `just frontend`.
 3. Connect a CIP-30 wallet set to preprod, with collateral enabled.
 4. The page loads the campaign from `deployments/preprod.json`. Use *Verify root* to recompute the root from the attribution data and compare it with the one on chain.
@@ -152,14 +152,14 @@ just unpause
 | Web app with one command | `just frontend`, code in `frontend/` |
 | Provider chosen from `.env` | `off-chain/src/node.ts` picks a devnet, then Blockfrost, then Demeter. Blockfrost and Demeter need a key |
 | Blockfrost key never in the browser bundle | The dev server adds it through `/blockfrost` (`frontend/vite.config.ts`). `frontend/src/bundle.secret.test.ts` builds the app with a fake key and fails if it appears. |
-| Example environment file | `off-chain/.env.example` |
+| Example environment file | `frontend/.env.example`, `off-chain/.env.example` |
 | Protocol specification | `spec/reward-proof.md` |
 | Business case and risks | `PITCH.md` |
 | Build and test from a clean clone | `just clean && just build && just test` |
 
 ## Tests
 
-`just test` runs about 835 checks. They attack the project from four sides.
+`just test` runs over 900 checks. They attack the project from four sides.
 
 | Layer | What it does | Where |
 |---|---|---|
@@ -173,6 +173,7 @@ To rebuild the Aiken parity cases, run `npx tsx scripts/gen-merkle-parity.ts` fr
 ## Design notes
 
 - The Merkle root is the only thing the operator publishes. Anyone can recompute it from the attribution data, so the sponsor can check it before it becomes final.
+- Outgoing LP transfers from a minter are deducted from their net position without crediting secondary recipients, preventing mint-transfer-burn gaming while keeping secondary purchases at zero.
 - Claims need no signature. Anyone can submit a claim, and the payment always goes to the address in the leaf.
 - The bitmap in the datum stops a second claim of the same leaf.
 - The operator can be a quorum. It is a stake script that checks that at least `threshold` of its signers are in the required signers of the transaction. The campaign accepts it because a script operator is authorized by a withdrawal from that script. No change to the campaign validator was needed.
@@ -214,3 +215,18 @@ Each row is covered by a test in `on-chain/lib/reward_proof/`. The names are the
 ## Network
 
 `CARDANO_NETWORK` in [`.env`](.env) selects the network. This project uses **preprod**. The off-chain code picks its provider in this order: a local devnet (`INDEXER_URL`), then Blockfrost (`BLOCKFROST_PROJECT_ID`), then Demeter (`DEMETER_API_KEY`).
+
+## Pre-existing and open-source components
+
+The protocol specification (`spec/reward-proof.md`), Aiken validators and libraries (`on-chain/validators/`, `on-chain/lib/reward_proof/`), off-chain SDK/CLI (`off-chain/src/`), and frontend (`frontend/src/`) were written for this project on top of these open-source tools and libraries:
+
+- [`cardano-init`](https://github.com/input-output-hk/cardano-init) — initial multi-component repository scaffold (`Justfile`, `.env` seam, Yaci devnet integration wiring)
+- [`contracts-library`](https://github.com/input-output-hk/contracts-library) (`contracts-library-aiken` and `@contracts-library/meshjs`) — precompiled Settings validator and shared authorization/DAO helpers
+- [`aiken-lang/stdlib`](https://github.com/aiken-lang/stdlib) — Aiken standard library
+- [`@meshsdk/core`](https://meshjs.dev) — Cardano transaction building, serialization, wallet and provider interfaces
+- [`@noble/hashes`](https://github.com/paulmillr/noble-hashes) — BLAKE2b hashing for Merkle trees and receipt names
+- [`Vite`](https://vite.dev) (with `vite-plugin-node-polyfills`), [`Vitest`](https://vitest.dev), [`fast-check`](https://fast-check.dev), and [`happy-dom`](https://github.com/capricorn86/happy-dom) — frontend bundler, proxy and test tooling
+
+## Team
+
+- **Rodrigo Peña Retacchi** — [@rodrigo-p-retacchi](https://github.com/rodrigo-p-retacchi)

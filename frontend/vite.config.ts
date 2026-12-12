@@ -6,7 +6,7 @@ import { nodePolyfills } from "vite-plugin-node-polyfills";
 function blockfrostProjectId(): string | undefined {
   const fromProcess = process.env.BLOCKFROST_PROJECT_ID?.trim();
   if (fromProcess) return fromProcess;
-  for (const file of ["../off-chain/.env.local", "../off-chain/.env"]) {
+  for (const file of ["./.env.local", "./.env", "../off-chain/.env.local", "../off-chain/.env"]) {
     let text: string;
     try {
       text = readFileSync(fileURLToPath(new URL(file, import.meta.url)), "utf8");

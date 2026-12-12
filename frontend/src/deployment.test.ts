@@ -49,7 +49,14 @@ describe("parseDeployment", () => {
     expect(() => parseDeployment({ ...valid, attribution: { ...valid.attribution, toSlot: 5 } })).toThrow("toSlot");
     const badQty = { ...valid.attribution, events: [{ ...valid.attribution.events[0]!, mints: [{ ...holder, qty: "-1" }] }] };
     expect(() => parseDeployment({ ...valid, attribution: badQty })).toThrow("attribution.events[0].mints[0].qty");
+    expect(() => parseDeployment({ ...valid, attribution: { ...valid.attribution, includeTransfers: "no" } })).toThrow(
+      "attribution.includeTransfers",
+    );
     expect(() => parseDeployment({ ...valid, attribution: undefined })).toThrow("attribution");
+  });
+
+  it("parses optional includeTransfers flag", () => {
+    expect(parseDeployment({ ...valid, attribution: { ...valid.attribution, includeTransfers: false } }).attribution.includeTransfers).toBe(false);
   });
 });
 

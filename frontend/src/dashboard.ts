@@ -10,9 +10,7 @@ import { addressKeys, listWallets, paymentKeyHash, walletIcon } from "./wallet.j
 export type DashboardOptions = {
   client: CampaignClient;
   now: () => number;
-  sample?: boolean;
   walletId?: string;
-  above?: Node[];
 };
 
 export type Dashboard = { refresh: () => void; stop: () => void };
@@ -129,12 +127,11 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
         el("div", { className: "brand-mark" }, [el("span"), el("span"), el("span")]),
         "reward-proof",
       ]),
-      el("span", { className: "pill plain", textContent: options.sample ? "Sample data" : "Cardano preprod" }),
+      el("span", { className: "pill plain", textContent: "Cardano preprod" }),
       el("div", { className: "spacer" }),
       connectButton,
     ]),
     el("main", { className: "page" }, [
-      ...(options.above ?? []),
       el("section", { className: "hero" }, [
         statusPill,
         el("h1", {}, ["Rewards anyone can ", el("em", { textContent: "verify" }), "."]),
@@ -252,9 +249,9 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
       `${label} `,
       link("View the transaction", explorerTxUrl(txHash)),
       el("div", { className: "hash tx-hash", textContent: txHash }),
-      el("div", { className: "actions left" }, options.sample ? [] : [copy, check]),
+      el("div", { className: "actions left" }, [copy, check]),
     );
-    if (!options.sample) claimInput.value = txHash;
+    claimInput.value = txHash;
   }
 
   async function loadOverview(): Promise<void> {
@@ -397,7 +394,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     void run("connect", mineResult, async () => {
       showLoading(mineResult, "Connecting…");
       state.address = await client.connect(walletId);
-      if (!options.sample) rememberWallet(localStorage, walletId);
+      rememberWallet(localStorage, walletId);
       mineResult.className = "result";
       mineResult.replaceChildren();
     });
@@ -495,9 +492,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     rewardsNote.textContent =
       overview.rewards.length === 0
         ? "No rewards to show yet."
-        : options.sample
-          ? "Sample rewards. Nothing here is on chain."
-          : "Computed from on-chain LP token history. The claimed column comes from the bitmap in the campaign datum.";
+        : "Computed from on-chain LP token history. The claimed column comes from the bitmap in the campaign datum.";
 
     activityList.replaceChildren(
       ...[...overview.activity].reverse().map((row) =>
@@ -506,7 +501,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
           el("span", { className: "what", textContent: row.label }),
           link(shorten(row.txHash, 8, 6), explorerTxUrl(row.txHash), "hash"),
           copyButton(row.txHash),
-          ...(row.label.startsWith("Reward claimed") && !options.sample ? [checkButton(row.txHash)] : []),
+          ...(row.label.startsWith("Reward claimed") ? [checkButton(row.txHash)] : []),
         ]),
       ),
     );
@@ -619,15 +614,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     applyAvailability(refundButton, refundHint, canRefund(campaign, now));
   }
 
-  if (options.sample) {
-    claimCheckCard.hidden = true;
-    evidenceButton.hidden = true;
-    connectButton.hidden = true;
-    contractLink.hidden = true;
-    activityCard.hidden = true;
-  }
   if (options.walletId) connect(options.walletId);
-  else if (options.sample) void loadOverview();
   else void loadOverview().then(restoreWallet);
   const timers = [setInterval(renderLive, 1000), setInterval(() => void loadOverview(), 30_000)];
   return {

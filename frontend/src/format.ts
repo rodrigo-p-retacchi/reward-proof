@@ -15,7 +15,32 @@ export function formatCountdown(ms: number): string {
   return days > 0 ? `${days}d ${clock}` : clock;
 }
 
+function providerMessage(text: string): string | null {
+  if (!text.trimStart().startsWith("{")) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== "object" || parsed === null) return null;
+  const body = (parsed as { data?: unknown }).data ?? parsed;
+  const { status_code: status, message } = body as { status_code?: unknown; message?: unknown };
+  if (status === 404) return "The network did not find this yet. If you just sent the transaction, wait a few seconds and try again.";
+  if (status === 429) return "The network provider is busy. Wait a few seconds and try again.";
+  if (status === 402 || status === 403) return "The network provider refused the request.";
+  if (typeof status === "number" && status >= 500) return "The network provider is not responding. Try again.";
+  if (typeof message === "string" && message) return message;
+  return "The network provider returned an error. Try again.";
+}
+
 export function readableError(error: unknown): string {
+  const text = rawError(error);
+  if (text === null) return "Something went wrong. Try again.";
+  return providerMessage(text) ?? text;
+}
+
+function rawError(error: unknown): string | null {
   if (error instanceof Error && error.message) return error.message;
   if (typeof error === "object" && error !== null) {
     const { info, message, code } = error as { info?: unknown; message?: unknown; code?: unknown };
@@ -24,7 +49,7 @@ export function readableError(error: unknown): string {
     if (code === -3 || code === 2) return "The request was declined in the wallet.";
   }
   if (typeof error === "string" && error) return error;
-  return "Something went wrong. Try again.";
+  return null;
 }
 
 export function formatDateTime(ms: number): string {

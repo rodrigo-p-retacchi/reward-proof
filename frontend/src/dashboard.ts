@@ -5,7 +5,7 @@ import { shorten } from "./overview.js";
 import { canClaim, canRefund, canVeto, isSponsor, statusOf, STEPS, type Availability } from "./rules.js";
 import { el } from "./dom.js";
 import { findWallet, forgetWallet, recalledWallet, rememberWallet } from "./session.js";
-import { listWallets, paymentKeyHash } from "./wallet.js";
+import { addressKeys, listWallets, paymentKeyHash, walletIcon } from "./wallet.js";
 
 export type DashboardOptions = {
   client: CampaignClient;
@@ -302,7 +302,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
   function runVerify(): void {
     void run("verify", verifyResult, async () => {
       showLoading(verifyResult, "Reading the chain and recomputing the root…");
-      const { published, recomputed, matches } = await client.verifyRoot();
+      const { published, recomputed, matches, leaves, publishedLeaves } = await client.verifyRoot();
       const attribution = state.overview?.attribution;
       verifyResult.className = `result ${matches ? "ok success" : "bad error"}`;
       verifyResult.replaceChildren(
@@ -312,6 +312,9 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
         ]),
         el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Published on chain" }), el("span", { className: "hash", textContent: published })]),
         el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Recomputed in your browser" }), el("span", { className: "hash", textContent: recomputed })]),
+        ...(leaves !== undefined && publishedLeaves !== undefined
+          ? [el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Leaves on chain / recomputed" }), el("span", { textContent: `${publishedLeaves} / ${leaves}` })])]
+          : []),
         ...(attribution
           ? [el("p", { className: "hint", textContent: `Built from ${attribution.events} LP token events (slots ${attribution.fromSlot} to ${attribution.toSlot}).` })]
           : []),
@@ -342,7 +345,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
         blockHeight: found.blockHeight,
         checks: found.checks,
       });
-      const valid = found.checks.every((check) => check.passed);
+      const valid = found.checks.every((check) => check.passed || check.optional);
       const unit = state.overview?.campaign.rewardUnit ?? "lovelace";
       const save = el("button", { className: "btn secondary small", textContent: "Download evidence" });
       save.addEventListener("click", () => downloadText(`claim-${found.txHash.slice(0, 12)}.json`, evidenceJson(evidence)));
@@ -355,7 +358,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
         el(
           "ul",
           { className: "checks" },
-          found.checks.map((check) => el("li", { className: check.passed ? "pass" : "fail", textContent: `${check.passed ? "✓" : "✕"} ${check.label}` })),
+          found.checks.map((check) => el("li", { className: check.passed ? "pass" : check.optional ? "note" : "fail", textContent: `${check.passed ? "✓" : check.optional ? "–" : "✕"} ${check.label}` })),
         ),
         el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Holder" }), link(shorten(found.holder, 18, 10), explorerAddressUrl(found.holder), "hash")]),
         el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Leaf and amount" }), el("span", { className: "mono", textContent: `#${found.index} · ${amountText(found.amount, unit)}` })]),
@@ -409,7 +412,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
       failure = readableError(error);
     }
     const choices = wallets.map((wallet) => {
-      const button = el("button", { className: "btn secondary" }, [el("img", { src: wallet.icon, alt: "" }), wallet.name]);
+      const button = el("button", { className: "btn secondary" }, [el("img", { src: walletIcon(wallet.icon), alt: "" }), wallet.name]);
       button.addEventListener("click", () => connect(wallet.id));
       return button;
     });
@@ -470,7 +473,8 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     if (!overview) return;
 
     contractLink.href = explorerAddressUrl(overview.contractAddress);
-    const myKey = state.address ? paymentKeyHash(state.address) : null;
+    const myKeys = state.address ? addressKeys(state.address) : null;
+    const isMine = (row: { pkh: string; skh: string }) => myKeys !== null && row.pkh === myKeys.pkh && row.skh === myKeys.skh;
     const unit = overview.campaign.rewardUnit;
     const total = overview.rewards.reduce((sum, row) => sum + row.amount, 0n);
 
@@ -480,7 +484,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
           el("td", { className: "mono", textContent: String(row.index) }),
           el("td", {}, [
             link(shorten(row.address, 14, 8), explorerAddressUrl(row.address), "hash"),
-            ...(myKey !== null && myKey === row.pkh ? [el("span", { className: "you", textContent: "You" })] : []),
+            ...(isMine(row) ? [el("span", { className: "you", textContent: "You" })] : []),
           ]),
           el("td", { className: "num mono", textContent: formatShare(row.amount, total) }),
           el("td", { className: "num mono", textContent: amountText(row.amount, unit) }),
@@ -591,7 +595,8 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     });
 
     const myKey = state.address ? paymentKeyHash(state.address) : null;
-    const mine = myKey === null ? undefined : overview.rewards.find((row) => row.pkh === myKey);
+    const myKeys = state.address ? addressKeys(state.address) : null;
+    const mine = myKeys === null ? undefined : overview.rewards.find((row) => row.pkh === myKeys.pkh && row.skh === myKeys.skh);
     if (state.address === null) {
       claimButton.hidden = true;
       claimHint.textContent = "";

@@ -27,14 +27,7 @@ validator campaign(settings_policy: PolicyId, settings_token_name: AssetName) {
     own_ref: OutputReference,
     tx: Transaction,
   ) {
-    logic.spend(
-      settings_policy,
-      settings_token_name,
-      datum,
-      redeemer,
-      own_ref,
-      tx,
-    )
+    logic.spend(datum, redeemer, own_ref, tx)
   }
 
   else(_) {

@@ -6,3 +6,4 @@ export * from "./merkle.js";
 export { attribute, type AttributionOptions, type Holder, type LpEvent } from "./attribution.js";
 export * from "./chain-attribution.js";
 export * from "./lp.js";
+export * from "./submit.js";

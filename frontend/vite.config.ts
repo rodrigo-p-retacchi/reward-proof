@@ -6,15 +6,18 @@ import { nodePolyfills } from "vite-plugin-node-polyfills";
 function blockfrostProjectId(): string | undefined {
   const fromProcess = process.env.BLOCKFROST_PROJECT_ID?.trim();
   if (fromProcess) return fromProcess;
-  let text: string;
-  try {
-    text = readFileSync(fileURLToPath(new URL("../off-chain/.env", import.meta.url)), "utf8");
-  } catch {
-    return undefined;
-  }
-  for (const line of text.split(/\r?\n/)) {
-    const match = /^\s*(?:export\s+)?BLOCKFROST_PROJECT_ID\s*=\s*(.*?)\s*$/.exec(line);
-    if (match) return match[1]!.replace(/^(['"])(.*)\1$/, "$2") || undefined;
+  for (const file of ["../off-chain/.env.local", "../off-chain/.env"]) {
+    let text: string;
+    try {
+      text = readFileSync(fileURLToPath(new URL(file, import.meta.url)), "utf8");
+    } catch {
+      continue;
+    }
+    for (const line of text.split(/\r?\n/)) {
+      const match = /^\s*(?:export\s+)?BLOCKFROST_PROJECT_ID\s*=\s*(.*?)\s*$/.exec(line);
+      const value = match?.[1]?.replace(/^(['"])(.*)\1$/, "$2");
+      if (value) return value;
+    }
   }
   return undefined;
 }
@@ -35,7 +38,7 @@ const shims = (name: string) => fileURLToPath(new URL(`./node_modules/vite-plugi
 export default defineConfig({
   plugins: [nodePolyfills()],
   resolve: {
-    dedupe: ["@meshsdk/core"],
+    dedupe: ["@meshsdk/core", "@meshsdk/transaction", "@meshsdk/core-cst", "@meshsdk/common"],
     alias: {
       "vite-plugin-node-polyfills/shims/buffer": shims("buffer"),
       "vite-plugin-node-polyfills/shims/global": shims("global"),

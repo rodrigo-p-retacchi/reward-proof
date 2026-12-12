@@ -33,12 +33,12 @@ import { findSettingsUtxo, type CampaignProvider, type SettingsRef } from "./con
 // (../on-chain/aiken.toml). Bump the two together.
 //
 // The protocol's Settings instance, driven through @contracts-library/meshjs
-// (beta). It holds one value, `{ pause_protocol: Bool }`, that the gift card's
-// `redeem` validator reads. Changing it takes two transactions: `propose` writes
+// (beta). It holds one value, `{ pause_protocol: Bool }`, that the campaign
+// validator reads. Changing it takes two transactions: `propose` writes
 // the new value as pending, and `apply` makes it current once `applyDelay` ms
 // have passed since the proposal's validity window closed. The library gives
 // each transaction as Mesh `TxBuilder` parts; this module builds them, the same
-// way ./contract.ts builds the gift-card transactions.
+// way ./campaign.ts builds the campaign transactions.
 //
 // Like ./contract.ts, this module has no Node-only dependencies.
 
@@ -97,7 +97,7 @@ export function settingsScriptFor(deployment: SettingsDeployment) {
   return settingsTypedScript(settingsParams(deployment));
 }
 
-/** The settings NFT and address the gift card's `redeem` validator reads. */
+/** The settings NFT and address the campaign validator reads. */
 export function settingsRefFor(
   deployment: SettingsDeployment,
   networkId: number,

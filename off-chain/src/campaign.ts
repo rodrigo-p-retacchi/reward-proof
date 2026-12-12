@@ -22,8 +22,10 @@ import {
   type TxWallet,
   type UTxO,
   validity,
+  type Asset,
   type Data,
 } from "@meshsdk/core";
+import { getOutputMinLovelace } from "@meshsdk/transaction";
 import {
   authorizationParts,
   credentialToData,
@@ -47,7 +49,16 @@ export const NO_STAKE = "00".repeat(28);
 export const DEFAULT_TTL_MS = 60_000;
 export const MAX_LEAVES = 16384;
 
+const MAX_U64 = (1n << 64n) - 1n;
+
+function checkLeafIndex(index: number, limit: bigint, what: string): void {
+  if (!Number.isSafeInteger(index) || index < 0 || BigInt(index) > limit) {
+    throw new RangeError(`${what}: index ${index} is out of range`);
+  }
+}
+
 export function receiptName(campaignId: string, index: number): string {
+  checkLeafIndex(index, MAX_U64, "receiptName");
   const suffix = new Uint8Array(8);
   new DataView(suffix.buffer).setBigUint64(0, BigInt(index));
   const id = hexToBytes(campaignId);
@@ -110,12 +121,18 @@ export function bitmapEmpty(totalLeaves: number): string {
   return "00".repeat(Math.ceil(totalLeaves / 8));
 }
 
+function checkBitmapIndex(bitmap: string, index: number): void {
+  checkLeafIndex(index, BigInt(bitmap.length * 4 - 1), "bitmap");
+}
+
 export function bitmapIsSet(bitmap: string, index: number): boolean {
+  checkBitmapIndex(bitmap, index);
   const byte = parseInt(bitmap.slice((index >> 3) * 2, (index >> 3) * 2 + 2), 16);
   return ((byte >> (7 - (index % 8))) & 1) === 1;
 }
 
 export function bitmapSet(bitmap: string, index: number): string {
+  checkBitmapIndex(bitmap, index);
   const position = index >> 3;
   const byte = parseInt(bitmap.slice(position * 2, position * 2 + 2), 16) | (1 << (7 - (index % 8)));
   return (
@@ -174,7 +191,18 @@ function constrOf(value: PlutusJson | undefined): number {
 
 function credentialOf(value: PlutusJson | undefined): Credential {
   const hash = bytesOf(value?.fields?.[0]);
-  return constrOf(value) === 0 ? { kind: "key", hash } : { kind: "script", hash };
+  const kind = constrOf(value);
+  if (kind === 0) return { kind: "key", hash };
+  if (kind === 1) return { kind: "script", hash };
+  throw new Error("Campaign datum: unknown credential");
+}
+
+function numberOf(value: PlutusJson | undefined): number {
+  const big = intOf(value);
+  if (big > BigInt(Number.MAX_SAFE_INTEGER) || big < BigInt(Number.MIN_SAFE_INTEGER)) {
+    throw new Error("Campaign datum: integer too large for this client");
+  }
+  return Number(big);
 }
 
 function phaseOf(value: PlutusJson | undefined): Phase {
@@ -186,9 +214,9 @@ function phaseOf(value: PlutusJson | undefined): Phase {
       return {
         kind: "proposed",
         root: bytesOf(f[0]),
-        totalLeaves: Number(intOf(f[1])),
+        totalLeaves: numberOf(f[1]),
         totalAmount: intOf(f[2]),
-        disputeEnd: Number(intOf(f[3])),
+        disputeEnd: numberOf(f[3]),
       };
     }
     case 2:
@@ -201,7 +229,7 @@ function phaseOf(value: PlutusJson | undefined): Phase {
 export function decodeDatum(datumCbor: string): CampaignDatum {
   const json = deserializeDatum<PlutusJson>(datumCbor);
   const f = json.fields ?? [];
-  if (f.length !== 13) throw new Error("Not a campaign datum");
+  if (constrOf(json) !== 0 || f.length !== 13) throw new Error("Not a campaign datum");
   return {
     campaignId: bytesOf(f[0]),
     sponsor: credentialOf(f[1]),
@@ -209,11 +237,11 @@ export function decodeDatum(datumCbor: string): CampaignDatum {
     rewardPolicy: bytesOf(f[3]),
     rewardName: bytesOf(f[4]),
     reserve: intOf(f[5]),
-    disputeWindow: Number(intOf(f[6])),
-    minClaimWindow: Number(intOf(f[7])),
-    claimDeadline: Number(intOf(f[8])),
-    maxVetoes: Number(intOf(f[9])),
-    vetoes: Number(intOf(f[10])),
+    disputeWindow: numberOf(f[6]),
+    minClaimWindow: numberOf(f[7]),
+    claimDeadline: numberOf(f[8]),
+    maxVetoes: numberOf(f[9]),
+    vetoes: numberOf(f[10]),
     phase: phaseOf(f[11]),
     claimed: bytesOf(f[12]),
   };
@@ -221,6 +249,46 @@ export function decodeDatum(datumCbor: string): CampaignDatum {
 
 export function rewardUnit(datum: Pick<CampaignDatum, "rewardPolicy" | "rewardName">): string {
   return datum.rewardPolicy === "" ? "lovelace" : datum.rewardPolicy + datum.rewardName;
+}
+
+export function treeDepth(leaves: number): number {
+  let depth = 0;
+  while (2 ** depth < leaves) depth++;
+  return depth;
+}
+
+export function publishTtl(ttl: number, disputeWindow: number): number {
+  return Math.max(1_000, Math.min(ttl, Math.floor(disputeWindow / 2)));
+}
+
+export function minimumClaimDeadline(
+  start: number,
+  terms: { disputeWindow: number; minClaimWindow: number; maxVetoes: number },
+): number {
+  return start + 2 * (terms.maxVetoes + 1) * terms.disputeWindow + terms.minClaimWindow;
+}
+
+export function continuationValue(amount: Asset[], unit: string, taken: bigint, minLovelace = 0n): Asset[] {
+  const kept = amount
+    .map((a) => (a.unit === unit ? { unit: a.unit, quantity: (BigInt(a.quantity) - taken).toString() } : a))
+    .filter((a) => a.unit === "lovelace" || BigInt(a.quantity) > 0n);
+  if (unit === "lovelace") return kept;
+  return kept.map((a) =>
+    a.unit === "lovelace" && BigInt(a.quantity) < minLovelace ? { unit: "lovelace", quantity: minLovelace.toString() } : a,
+  );
+}
+
+export function outputMinLovelace(address: string, amount: Asset[], datum?: Data): bigint {
+  return getOutputMinLovelace({
+    address,
+    amount,
+    ...(datum === undefined ? {} : { datum: { type: "Inline" as const, data: { type: "Mesh" as const, content: datum } } }),
+  });
+}
+
+export function payoutValue(unit: string, amount: bigint, receipt: string, minLovelace: bigint): Record<string, bigint> {
+  if (unit === "lovelace") return { lovelace: amount > minLovelace ? amount : minLovelace, [receipt]: 1n };
+  return { lovelace: minLovelace, [unit]: amount, [receipt]: 1n };
 }
 
 export function quantityOf(utxo: UTxO, unit: string): bigint {
@@ -326,15 +394,11 @@ export class CampaignContract {
     return referenceInput({ utxo, label: "settings" });
   }
 
-  private continuation(utxo: UTxO, datum: CampaignDatum, taken = 0n) {
-    const unit = rewardUnit(datum);
-    const amount = utxo.output.amount.map((a) =>
-      a.unit === unit ? { unit: a.unit, quantity: (BigInt(a.quantity) - taken).toString() } : a,
-    );
+  private continuation(utxo: UTxO, datum: CampaignDatum, taken = 0n, minLovelace = 0n) {
     return output({
       label: "campaign",
-      address: this.scripts.address,
-      value: amount,
+      address: utxo.output.address,
+      value: continuationValue(utxo.output.amount, rewardUnit(datum), taken, minLovelace),
       datum: { type: "inline", data: datumToData(datum) },
     });
   }
@@ -365,8 +429,16 @@ export class CampaignContract {
     const rewardName = terms.rewardName ?? "";
     const now = await chainTime(this.input.provider);
     const until = slotStart(this.builder, now + this.ttl);
-    if (terms.claimDeadline < until + terms.disputeWindow + terms.minClaimWindow) {
-      throw new Error("claimDeadline is too close: it must leave the dispute window and the minimum claim window");
+    if (terms.disputeWindow < this.ttl || terms.minClaimWindow < this.ttl) {
+      throw new Error(
+        `The dispute window and the minimum claim window must each be at least ${this.ttl} ms, the time a transaction stays valid`,
+      );
+    }
+    const earliest = minimumClaimDeadline(until, terms);
+    if (terms.claimDeadline < earliest) {
+      throw new Error(
+        `claimDeadline is too close: it must be at least ${earliest} so that every root up to ${terms.maxVetoes} vetoes still leaves the minimum claim window`,
+      );
     }
     const datum: CampaignDatum = {
       campaignId,
@@ -421,8 +493,13 @@ export class CampaignContract {
   ): Promise<{ built: BuiltTx; disputeEnd: number }> {
     const datum = decodeDatum(utxo.output.plutusData!);
     const now = await chainTime(this.input.provider);
-    const until = slotStart(this.builder, now + this.ttl);
+    const until = slotStart(this.builder, now + publishTtl(this.ttl, datum.disputeWindow));
     const disputeEnd = until + datum.disputeWindow;
+    if (disputeEnd + datum.minClaimWindow > datum.claimDeadline) {
+      throw new Error(
+        `It is too late to publish a root: its dispute window would end at ${disputeEnd} and leave less than the minimum claim window before the claim deadline ${datum.claimDeadline}. The sponsor can refund after the deadline.`,
+      );
+    }
     const next: CampaignDatum = {
       ...datum,
       phase: {
@@ -434,14 +511,22 @@ export class CampaignContract {
       },
       claimed: bitmapEmpty(root.totalLeaves),
     };
+    const unit = rewardUnit(datum);
+    const needed = outputMinLovelace(utxo.output.address, continuationValue(utxo.output.amount, unit, 0n), datumToData(next));
+    if (unit === "lovelace" && datum.reserve < needed) {
+      throw new Error(
+        `The reserve of ${datum.reserve} lovelace is below the ${needed} lovelace the campaign output needs ` +
+          `with a bitmap of ${root.totalLeaves} leaves, so the last claims would fail. ` +
+          "Create the campaign with a larger reserve or publish fewer leaves.",
+      );
+    }
     const built = await this.builder.build(
       [
         approval ? quorumParts(datum.operator, approval) : authorizationParts(datum.operator, undefined),
         this.spendPart(utxo, (out) =>
           mConStr0([root.root, root.totalLeaves, root.totalAmount, out("campaign")]),
         ),
-        this.continuation(utxo, next),
-        await this.settingsPart(),
+        this.continuation(utxo, next, 0n, needed),
         validity({ until }),
       ],
       { payer: this.payer() },
@@ -479,6 +564,11 @@ export class CampaignContract {
   async claim(utxo: UTxO, leaf: RewardLeaf, proof: string[]): Promise<BuiltTx> {
     const datum = decodeDatum(utxo.output.plutusData!);
     if (datum.phase.kind !== "proposed") throw new Error("No root is published");
+    if (leaf.index >= datum.phase.totalLeaves || proof.length !== treeDepth(datum.phase.totalLeaves)) {
+      throw new Error(
+        `The published root lists ${datum.phase.totalLeaves} leaves, which does not fit leaf ${leaf.index} with a proof of ${proof.length} steps. The sponsor should veto this root.`,
+      );
+    }
     if (bitmapIsSet(datum.claimed, leaf.index)) throw new Error("Reward already claimed");
     const now = await chainTime(this.input.provider);
     const from = this.claimFrom(datum, now);
@@ -492,10 +582,10 @@ export class CampaignContract {
     );
     const name = receiptName(datum.campaignId, leaf.index);
     const receipt = this.scripts.receiptPolicyId + name;
-    const paid =
-      unit === "lovelace"
-        ? { lovelace: leaf.amount, [receipt]: 1n }
-        : { lovelace: 2_000_000n, [unit]: leaf.amount, [receipt]: 1n };
+    const tag = mConStr0([utxo.input.txHash, utxo.input.outputIndex]);
+    const sketch = payoutValue(unit, leaf.amount, receipt, 0n);
+    const sketchAmount = Object.entries(sketch).map(([u, q]) => ({ unit: u, quantity: (q > 0n ? q : 1n).toString() }));
+    const paid = payoutValue(unit, leaf.amount, receipt, outputMinLovelace(payTo, sketchAmount, tag));
     return this.builder.build(
       [
         this.spendPart(utxo, (out) =>
@@ -520,10 +610,7 @@ export class CampaignContract {
           label: "pay",
           address: payTo,
           value: paid,
-          datum: {
-            type: "inline",
-            data: mConStr0([utxo.input.txHash, utxo.input.outputIndex]),
-          },
+          datum: { type: "inline", data: tag },
         }),
         validity({ from, until }),
       ],

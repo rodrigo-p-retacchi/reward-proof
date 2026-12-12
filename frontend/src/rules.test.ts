@@ -70,3 +70,17 @@ describe("statusOf", () => {
     expect(statusOf(open, 6000)).toMatchObject({ label: "Closed, refund available", step: 4 });
   });
 });
+
+describe("statusOf after the deadline", () => {
+  it("says a vetoed or unpublished campaign is closed and refundable", () => {
+    const vetoed = { ...base, phase: "vetoed" as const, root: null, disputeEnd: null };
+    expect(statusOf(vetoed, 2_001).label).toBe("Closed, refund available");
+    expect(statusOf({ ...vetoed, phase: "funded" as const }, 2_001).label).toBe("Closed, refund available");
+    expect(statusOf(vetoed, 1_500).label).toContain("vetoed");
+    expect(canRefund(vetoed, 2_001).allowed).toBe(true);
+  });
+
+  it("allows no veto when the limit is zero", () => {
+    expect(canVeto({ ...base, maxVetoes: 0 }, 500).allowed).toBe(false);
+  });
+});

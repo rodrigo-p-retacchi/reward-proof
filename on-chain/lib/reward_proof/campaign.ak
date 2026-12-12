@@ -35,7 +35,7 @@ pub fn create(
   expect Some(output) = list.at(tx.outputs, out_ix)
   expect  
       Output {
-        address: Address { payment_credential, .. },
+        address: Address { payment_credential, stake_credential },
         value,
         datum: InlineDatum(data),
         reference_script: None,
@@ -72,6 +72,7 @@ pub fn create(
     !settings.pause_protocol,
     minted_name == name,
     payment_credential == Script(own_policy),
+    stake_credential == None,
     assets.without_lovelace(value) == expected_tokens,
     funded,
     datum.campaign_id == name,
@@ -82,7 +83,7 @@ pub fn create(
     datum.reserve > 0,
     datum.dispute_window > 0,
     datum.min_claim_window > 0,
-    datum.claim_deadline >= upper + datum.dispute_window + datum.min_claim_window,
+    datum.claim_deadline >= upper + 2 * ( datum.max_vetoes + 1 ) * datum.dispute_window + datum.min_claim_window,
     is_authorized(datum.sponsor, tx.extra_signatories, tx.withdrawals),
   }
 }
@@ -95,8 +96,6 @@ pub fn close(own_policy: PolicyId, tx: Transaction) -> Bool {
 }
 
 pub fn spend(
-  settings_policy: PolicyId,
-  settings_token_name: AssetName,
   datum: Option<CampaignDatum>,
   redeemer: SpendRedeemer,
   own_ref: OutputReference,
@@ -108,15 +107,8 @@ pub fn spend(
   expect
     assets.quantity_of(own_input.output.value, own_hash, datum.campaign_id) == 1
   when redeemer is {
-    PublishRoot { root, total_leaves, total_amount, out_ix } -> {
-      let settings = protocol_settings.read(
-        tx,
-        settings_policy,
-        settings_token_name,
-      )
-      expect !settings.pause_protocol
+    PublishRoot { root, total_leaves, total_amount, out_ix } ->
       publish(datum, root, total_leaves, total_amount, out_ix, own_input, tx)
-    }
     Veto { out_ix } -> veto(datum, out_ix, own_input, tx)
     Claim { index, pkh, skh, amount, proof, out_ix, pay_ix } -> {
       expect Proposed { root, total_leaves, dispute_end, .. } = datum.phase

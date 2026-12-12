@@ -31,6 +31,16 @@ describe("parseDeployment", () => {
     expect(() => parseDeployment({ ...valid, quorum: { threshold: 1, signers: ["x"] } })).toThrow("quorum.signers");
   });
 
+  it("rejects duplicated quorum signers and malformed settings", () => {
+    const signer = "aa".repeat(28);
+    expect(() => parseDeployment({ ...valid, quorum: { threshold: 1, signers: [signer, signer] } })).toThrow("distinct");
+    expect(() => parseDeployment({ ...valid, settings: { ...valid.settings, authKeyHash: "x" } })).toThrow("settings.authKeyHash");
+    expect(() => parseDeployment({ ...valid, settings: { ...valid.settings, applyDelay: -1 } })).toThrow("settings.applyDelay");
+    expect(() => parseDeployment({ ...valid, settings: { ...valid.settings, seedUtxo: { txHash: "ab", outputIndex: 0 } } })).toThrow(
+      "settings.seedUtxo.txHash",
+    );
+  });
+
   it("names the field that is wrong", () => {
     expect(() => parseDeployment({ ...valid, campaignId: "x" })).toThrow("campaignId");
     expect(() => parseDeployment({ ...valid, attribution: { ...valid.attribution, budget: 5 } })).toThrow(

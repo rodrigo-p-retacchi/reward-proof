@@ -116,6 +116,20 @@ describe("merkle: every proof of every tree", () => {
     );
   });
 
+  it("rejects well-formed but random proofs for a real leaf", () => {
+    const hash32 = fc.uint8Array({ minLength: 32, maxLength: 32 }).map((bytes) => Buffer.from(bytes).toString("hex"));
+    fc.assert(
+      fc.property(leaves(40), fc.nat(), fc.array(hash32, { minLength: 0, maxLength: 8 }), fc.integer({ min: 0, max: 300 }), (items, pick, proof, index) => {
+        const tree = buildTree(items);
+        const leaf = { ...items[pick % items.length]!, index };
+        const real = index < items.length ? tree.proofFor(index) : [];
+        fc.pre(JSON.stringify(proof) !== JSON.stringify(real));
+        return !verifyProof(leaf, proof, tree.root);
+      }),
+      { numRuns: 300 },
+    );
+  });
+
   it("never throws on hostile input to verifyProof, it only answers false", () => {
     fc.assert(
       fc.property(
@@ -163,8 +177,14 @@ describe("attribution: the split of any history", () => {
       fc.property(events(30), budget, (history, total) => {
         const result = attribute(history, { budget: total, ...window });
         const paid = result.reduce((sum, leaf) => sum + leaf.amount, 0n);
-        const holders = 8n;
-        return paid <= total && (result.length === 0 || total - paid < holders);
+        const eligible = new Set<string>();
+        const net = new Map<string, bigint>();
+        for (const e of history) {
+          for (const m of e.mints) net.set(`${m.pkh}:${m.skh}`, (net.get(`${m.pkh}:${m.skh}`) ?? 0n) + m.qty);
+          for (const b of e.burns) net.set(`${b.pkh}:${b.skh}`, (net.get(`${b.pkh}:${b.skh}`) ?? 0n) - b.qty);
+        }
+        for (const [key, value] of net) if (value > 0n) eligible.add(key);
+        return paid <= total && (result.length === 0 || total - paid < BigInt(eligible.size));
       }),
       { numRuns: 300 },
     );
@@ -201,7 +221,10 @@ describe("attribution: the split of any history", () => {
     fc.assert(
       fc.property(events(30), budget, (history, total) => {
         const outside = history.map((e) => ({ ...e, slot: e.slot + 5000 }));
-        return attribute([...history, ...outside], { budget: total, ...window }).length === attribute(history, { budget: total, ...window }).length;
+        const both = attribute([...history, ...outside], { budget: total, ...window });
+        const inside = attribute(history, { budget: total, ...window });
+        const text = (leaves: unknown) => JSON.stringify(leaves, (_, v) => (typeof v === "bigint" ? v.toString() : v));
+        return text(both) === text(inside);
       }),
       { numRuns: 100 },
     );

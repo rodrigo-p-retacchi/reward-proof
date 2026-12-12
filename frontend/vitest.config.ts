@@ -1,12 +1,8 @@
-import { defineConfig, mergeConfig } from "vitest/config";
+import { defineConfig } from "vitest/config";
 
-import viteConfig from "./vite.config.js";
-
-export default mergeConfig(
-  viteConfig,
-  defineConfig({
-    test: {
-      environmentMatchGlobs: [["src/**/*.dom.test.ts", "happy-dom"]],
-    },
-  }),
-);
+export default defineConfig({
+  resolve: { dedupe: ["@meshsdk/core", "@meshsdk/transaction", "@meshsdk/core-cst", "@meshsdk/common"] },
+  test: {
+    environmentMatchGlobs: [["src/**/*.dom.test.ts", "happy-dom"]],
+  },
+});

@@ -93,7 +93,22 @@ function quorum(value: unknown): QuorumInfo {
   if (typeof threshold !== "number" || !Number.isInteger(threshold) || threshold < 1 || threshold > info.signers.length) {
     fail("quorum.threshold must be between 1 and the number of signers.");
   }
+  if (new Set(info.signers).size !== info.signers.length) fail("quorum.signers must be distinct.");
   return { threshold, signers: info.signers as string[] };
+}
+
+function settings(value: unknown): SettingsDeployment {
+  const info = record(value, "settings");
+  const seed = record(info.seedUtxo, "settings.seedUtxo");
+  if (typeof seed.txHash !== "string" || !/^[0-9a-fA-F]{64}$/.test(seed.txHash)) fail("settings.seedUtxo.txHash must be 64 hex characters.");
+  if (typeof seed.outputIndex !== "number" || !Number.isInteger(seed.outputIndex) || seed.outputIndex < 0) {
+    fail("settings.seedUtxo.outputIndex must be a non-negative integer.");
+  }
+  if (typeof info.authKeyHash !== "string" || !HEX_56.test(info.authKeyHash)) fail("settings.authKeyHash must be 56 hex characters.");
+  if (typeof info.applyDelay !== "number" || !Number.isInteger(info.applyDelay) || info.applyDelay < 0) {
+    fail("settings.applyDelay must be a non-negative integer.");
+  }
+  return info as unknown as SettingsDeployment;
 }
 
 export function parseDeployment(value: unknown): PreprodDeployment {
@@ -103,7 +118,7 @@ export function parseDeployment(value: unknown): PreprodDeployment {
   }
   return {
     campaignId: root.campaignId,
-    settings: record(root.settings, "settings") as unknown as SettingsDeployment,
+    settings: settings(root.settings),
     attribution: attribution(root.attribution),
     ...(root.quorum === undefined ? {} : { quorum: quorum(root.quorum) }),
   };

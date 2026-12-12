@@ -23,3 +23,30 @@ test golden_vectors_match_off_chain() {
     merkle.root_from_proof(leaf, 3, proof) == #"9b28094f3fe19f2449d75141b279eaf9e7f407bab8dfb482bab2334888a5bc35",
   }
 }
+
+test depth_matches_the_tree_height() {
+  and {
+    merkle.depth(1) == 0,
+    merkle.depth(2) == 1,
+    merkle.depth(3) == 2,
+    merkle.depth(4) == 2,
+    merkle.depth(5) == 3,
+    merkle.depth(8) == 3,
+    merkle.depth(9) == 4,
+    merkle.depth(16384) == 14,
+    merkle.depth(16385) == 15,
+  }
+}
+
+test leaf_hash_rejects_a_short_payment_key() fail {
+  merkle.leaf_hash(0, #"1010", no_stake, 1) == #""
+}
+
+test leaf_hash_rejects_a_short_stake_key() fail {
+  merkle.leaf_hash(
+    0,
+    #"10101010101010101010101010101010101010101010101010101010",
+    #"00",
+    1,
+  ) == #""
+}

@@ -1,4 +1,4 @@
-import type { Campaign, CampaignClient, ClaimEvidence, Overview, Reward, RewardRow } from "./client.js";
+import type { Campaign, CampaignClient, ClaimEvidence, Overview, Reward, RewardRow, RootCheck } from "./client.js";
 import { MockCampaignClient, demoCampaign } from "./client.mock.js";
 import { addressOf } from "./overview.js";
 import { STEPS } from "./rules.js";
@@ -83,7 +83,7 @@ export class SampleClient implements CampaignClient {
     return this.inner.getMyReward();
   }
 
-  async verifyRoot(): Promise<{ published: string; recomputed: string; matches: boolean }> {
+  async verifyRoot(): Promise<RootCheck> {
     this.requirePublished();
     return this.inner.verifyRoot();
   }

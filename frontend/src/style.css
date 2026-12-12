@@ -756,6 +756,10 @@ body {
   color: var(--danger);
 }
 
+.checks .note {
+  color: var(--muted);
+}
+
 .tx-hash {
   margin-top: var(--s2);
 }

@@ -39,6 +39,7 @@ export type CampaignStatus = { label: string; tone: StatusTone; step: number };
 export const STEPS = ["Funded", "Root published", "Dispute window", "Claims open", "Settled"] as const;
 
 export function statusOf(campaign: Campaign, now: number): CampaignStatus {
+  if (campaign.phase !== "proposed" && now > campaign.claimDeadline) return { label: "Closed, refund available", tone: "neutral", step: 4 };
   if (campaign.phase === "vetoed") return { label: "Root vetoed, waiting for a new root", tone: "danger", step: 1 };
   if (campaign.phase === "funded") return { label: "Funded, waiting for the root", tone: "neutral", step: 0 };
   if (campaign.disputeEnd !== null && now < campaign.disputeEnd) {

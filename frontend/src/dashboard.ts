@@ -4,7 +4,7 @@ import { formatAda, formatCountdown, formatDateTime, formatShare, readableError,
 import { canClaim, canRefund, canVeto, isSponsor, statusOf, STEPS, type Availability } from "./rules.js";
 import { el } from "./dom.js";
 import { findWallet, forgetWallet, recalledWallet, rememberWallet } from "./session.js";
-import { addressKeys, listWallets, paymentKeyHash, walletIcon } from "./wallet.js";
+import { addressKeys, isWalletEnabled, listWallets, paymentKeyHash, walletIcon } from "./wallet.js";
 
 export type DashboardOptions = {
   client: CampaignClient;
@@ -510,6 +510,10 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     if (walletId === null) return;
     const wallet = await findWallet(walletId, listWallets).catch(() => null);
     if (wallet === null) return;
+    if (!(await isWalletEnabled(wallet.id))) {
+      forgetWallet(localStorage);
+      return;
+    }
     state.busy = "connect";
     renderLive();
     try {

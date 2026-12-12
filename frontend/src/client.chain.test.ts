@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { attribute, treeFor, type CampaignDatum } from "reward-proof-off-chain";
 import {
   attributedLeaves,
+  ChainCampaignClient,
   leafOf,
   operatorView,
   recomputeRoot,
@@ -185,5 +186,16 @@ describe("operatorView", () => {
     const deployment = JSON.parse(readFileSync(new URL("../../deployments/preprod.json", import.meta.url), "utf8"));
     const { quorumScript } = await import("reward-proof-off-chain");
     expect(quorumScript(deployment.quorum, "preprod").scriptHash).toBe("1913bfc74815fc6940f864173171f3acbac268789af01284492bf03d");
+  });
+});
+
+describe("ChainCampaignClient.connect", () => {
+  it("times out if the wallet enable popup never resolves", async () => {
+    const client = new ChainCampaignClient({
+      blockfrostUrl: "https://example.invalid/blockfrost",
+      enableWallet: () => new Promise(() => {}),
+      enableTimeoutMs: 25,
+    });
+    await expect(client.connect("lace")).rejects.toThrow("Lace did not respond. Open Lace, unlock it and try again.");
   });
 });

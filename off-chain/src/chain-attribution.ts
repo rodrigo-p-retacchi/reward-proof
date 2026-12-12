@@ -124,29 +124,33 @@ export async function fetchLpEvents(
 ): Promise<LpEvent[]> {
   const includeTransfers = options.includeTransfers ?? true;
   const { fromSlot, toSlot } = options;
-  const history = await historyOf(fetcher, lpUnit);
   if (!includeTransfers) {
-    const events: LpEvent[] = [];
-    for (const row of history) {
-      const tx: { slot: number | string } = await fetcher.get(`txs/${row.tx_hash}`);
-      const slot = Number(tx.slot);
-      if (toSlot !== undefined && slot > toSlot) break;
-      if (fromSlot !== undefined && slot < fromSlot) continue;
-      const utxos: TxUtxos = await fetcher.get(`txs/${row.tx_hash}/utxos`);
-      events.push(
-        eventFromNets(row.tx_hash, slot, row.action, absolute(BigInt(row.amount)), netByHolder(utxos, lpUnit)),
-      );
-    }
-    return events;
+    const history = await historyOf(fetcher, lpUnit);
+    const items = await Promise.all(
+      history.map(async (row) => {
+        const tx: { slot: number | string } = await fetcher.get(`txs/${row.tx_hash}`);
+        return { row, slot: Number(tx.slot) };
+      }),
+    );
+    const selected = items.filter(
+      ({ slot }) => (fromSlot === undefined || slot >= fromSlot) && (toSlot === undefined || slot <= toSlot),
+    );
+    return Promise.all(
+      selected.map(async ({ row, slot }) => {
+        const utxos: TxUtxos = await fetcher.get(`txs/${row.tx_hash}/utxos`);
+        return eventFromNets(row.tx_hash, slot, row.action, absolute(BigInt(row.amount)), netByHolder(utxos, lpUnit));
+      }),
+    );
   }
 
+  const [history, assetTxs] = await Promise.all([historyOf(fetcher, lpUnit), transactionsOf(fetcher, lpUnit)]);
   const byHash = new Map<string, HistoryRow>();
   for (const row of history) {
     byHash.set(row.tx_hash, row);
   }
   const seen = new Set<string>();
   const txHashes: string[] = [];
-  for (const row of await transactionsOf(fetcher, lpUnit)) {
+  for (const row of assetTxs) {
     if (!seen.has(row.tx_hash)) {
       seen.add(row.tx_hash);
       txHashes.push(row.tx_hash);

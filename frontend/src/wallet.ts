@@ -59,7 +59,7 @@ function toHex(bytes: Uint8Array): string {
   return out;
 }
 
-type InjectedWallet = { name?: unknown; icon?: unknown; enable?: unknown };
+type InjectedWallet = { name?: unknown; icon?: unknown; enable?: unknown; isEnabled?: unknown };
 
 export async function listWallets(): Promise<WalletOption[]> {
   const cardano = (globalThis as { cardano?: Record<string, InjectedWallet> }).cardano;
@@ -71,6 +71,31 @@ export async function listWallets(): Promise<WalletOption[]> {
     }
   }
   return wallets;
+}
+
+export async function isWalletEnabled(walletId: string, timeoutMs = 5_000): Promise<boolean> {
+  const cardano = (globalThis as { cardano?: Record<string, InjectedWallet> }).cardano;
+  const api = cardano?.[walletId];
+  if (!api || typeof api !== "object" || typeof api.isEnabled !== "function") return false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const check = Promise.resolve((api.isEnabled as () => Promise<unknown>)()).then(Boolean);
+    const timeout = new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(false), timeoutMs);
+    });
+    return await Promise.race([check, timeout]);
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function walletDisplayName(walletId: string): string {
+  const cardano = (globalThis as { cardano?: Record<string, InjectedWallet> }).cardano;
+  const name = cardano?.[walletId]?.name;
+  if (typeof name === "string" && name.trim()) return name.trim();
+  return walletId ? walletId[0]!.toUpperCase() + walletId.slice(1) : "The wallet";
 }
 
 export function walletIcon(icon: string): string {

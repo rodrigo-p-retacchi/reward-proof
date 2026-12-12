@@ -21,14 +21,35 @@ import { checkClaim, type ChainBlock, type ChainTx } from "./claim-check.js";
 import { addressOf, describeStep, rewardRows } from "./overview.js";
 import { loadDeployment, selectCampaignEntry, type AttributionManifest, type PreprodDeployment, type QuorumInfo } from "./deployment.js";
 import { requiredSignersFromTxCbor } from "./tx-signers.js";
+import { walletDisplayName } from "./wallet.js";
 
 const NETWORK = "preprod";
 const PREPROD_NETWORK_ID = 0;
 const TX_TTL_MS = 600_000;
+export const WALLET_ENABLE_TIMEOUT_MS = 20_000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return new Promise<T>((resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
 
 export type ChainClientOptions = {
   blockfrostUrl?: string;
   loadDeployment?: () => Promise<PreprodDeployment>;
+  enableWallet?: (walletId: string) => Promise<BrowserWallet>;
+  enableTimeoutMs?: number;
 };
 
 type Identity = { pkh: string; skh: string };
@@ -129,6 +150,8 @@ export function recomputeRoot(
 export class ChainCampaignClient implements CampaignClient {
   private readonly provider: BlockfrostProvider;
   private readonly load: () => Promise<PreprodDeployment>;
+  private readonly enableWallet: (walletId: string) => Promise<BrowserWallet>;
+  private readonly enableTimeoutMs: number;
   private session: Session | null = null;
   private selectedCampaignId: string | null = null;
   private readonly attributions = new Map<string, Promise<ResolvedAttribution>>();
@@ -141,10 +164,17 @@ export class ChainCampaignClient implements CampaignClient {
   constructor(options: ChainClientOptions = {}) {
     this.provider = new BlockfrostProvider(options.blockfrostUrl ?? `${location.origin}/blockfrost`);
     this.load = options.loadDeployment ?? (() => loadDeployment());
+    this.enableWallet = options.enableWallet ?? ((id) => BrowserWallet.enable(id));
+    this.enableTimeoutMs = options.enableTimeoutMs ?? WALLET_ENABLE_TIMEOUT_MS;
   }
 
   async connect(walletId: string): Promise<string> {
-    const wallet = await BrowserWallet.enable(walletId);
+    const name = walletDisplayName(walletId);
+    const wallet = await withTimeout(
+      this.enableWallet(walletId),
+      this.enableTimeoutMs,
+      `${name} did not respond. Open ${name}, unlock it and try again.`,
+    );
     if ((await wallet.getNetworkId()) !== PREPROD_NETWORK_ID) {
       throw new Error("The wallet is not on a test network. Switch it to preprod and connect again.");
     }

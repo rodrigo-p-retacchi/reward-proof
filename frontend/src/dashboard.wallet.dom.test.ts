@@ -90,4 +90,44 @@ describe("wallet restore and connect resilience", () => {
     expect(world.host.textContent).toContain("Lace did not respond. Open Lace, unlock it and try again.");
     dash.stop();
   });
+
+  it("links every activity tx to Cardanoscan and shows who signed and who did not", async () => {
+    const world = buildWorld("proposed", "holder", SHAPES[0]!, TIMES[1]!);
+    const s1 = "a24cdb1b05a9da1d68456287adeec933316a853928212334899bfa44";
+    const s2 = "136ef10b19192c0499a3e507309a54f236ceefd12ee3a491e5161964";
+    const s3 = "4332449e4d40d1c40230c20789e5f8b7093b9e0f78f670d442ee9135";
+    const pubHash = "448c299997d3eb9c9ae1d5b1fa4fe6e4d8fc4372d1970012cdb8118f93f0ca17";
+    const claimHash = "f917150168ab45009619236809a8d50b5a1e9da27b663396d9ce9da2a5fb7c81";
+    const origOverview = world.probe.client.getOverview.bind(world.probe.client);
+    vi.spyOn(world.probe.client, "getOverview").mockImplementation(async () => {
+      const ov = await origOverview();
+      return {
+        ...ov,
+        operator: { kind: "script", hash: "19".repeat(28), threshold: 2, signers: 3, quorumSigners: [s1, s2, s3], approvedBy: [s1, s2] },
+        activity: [
+          { txHash: pubHash, time: TIMES[1]! - 10_000, label: "Root published", signers: [s1, s2] },
+          { txHash: claimHash, time: TIMES[1]!, label: "Reward claimed (leaf 1)" },
+        ],
+      };
+    });
+
+    const dash = world.mount();
+    await settle();
+
+    const items = [...world.host.querySelectorAll(".activity li")];
+    expect(items).toHaveLength(2);
+    const links = items.map((li) => li.querySelector<HTMLAnchorElement>("a.hash")!);
+    expect(links.map((a) => a.href)).toEqual([
+      `https://preprod.cardanoscan.io/transaction/${claimHash}`,
+      `https://preprod.cardanoscan.io/transaction/${pubHash}`,
+    ]);
+    for (const a of links) {
+      expect(a.target).toBe("_blank");
+      expect(a.rel).toContain("noopener");
+    }
+    expect(items[1]!.textContent).toContain("Approved by S1 (a24cdb…fa44), S2 (136ef1…1964)");
+    expect(items[1]!.textContent).toContain("S3 (433244…9135) did not sign");
+    expect(items[1]!.querySelector("button.copy")?.textContent).toBe("Copy");
+    dash.stop();
+  });
 });

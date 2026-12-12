@@ -56,6 +56,9 @@ Here is what reward-proof changes:
 
 - Validator bugs could lock or leak funds. Mitigated by audits, testnet runs and the sponsor refund path, but not removed.
 - A wrong attribution that the sponsor does not veto in time is final for that campaign.
+- Holders can check every payout, but only the sponsor can veto, so the design assumes the sponsor and operator do not collude.
+- Attribution counts net LP mints, burns and outgoing transfers inside the slot window without time-weighting: LP minted right before `toSlot` counts the same as LP held all month. Time-weighting is a next step.
+- One campaign UTxO allows one claim per block (~180 claims/hour), which works for hundreds of users but requires sharded UTxOs for tens of thousands.
 - The operator role is a point of trust and failure: it may not publish, or publish late. A campaign can name a quorum as operator, such as 2 of 3 signers, so no single key can publish a root. The sponsor refund path covers an operator that never publishes.
 - A hostile sponsor can delay payouts with vetoes, up to `max_vetoes` times, but cannot avoid them as long as the operator publishes within one dispute window after each veto: a campaign must be created with a claim deadline that leaves room for every veto, a new root and the claim window, and after the last veto the next root stands. Holders can read the terms on chain before they take part.
 - Assumption: claim fees stay low enough that small rewards are still worth claiming.

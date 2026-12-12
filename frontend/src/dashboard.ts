@@ -583,6 +583,18 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
         ? "No rewards to show yet."
         : "Computed from on-chain LP token history. The claimed column comes from the bitmap in the campaign datum.";
 
+    const quorumSigners = overview.operator.quorumSigners ?? [];
+    const signerTag = (hash: string) => {
+      const idx = quorumSigners.indexOf(hash);
+      return idx >= 0 ? `S${idx + 1} (${shorten(hash, 6, 4)})` : shorten(hash, 6, 4);
+    };
+    const signersText = (signed: string[]) => {
+      const approved = `Approved by ${signed.map(signerTag).join(", ")}`;
+      const signedSet = new Set(signed);
+      const missing = quorumSigners.filter((hash) => !signedSet.has(hash));
+      return missing.length > 0 ? `${approved} · ${missing.map(signerTag).join(", ")} did not sign` : approved;
+    };
+
     activityList.replaceChildren(
       ...[...overview.activity].reverse().map((row) =>
         el("li", {}, [
@@ -592,7 +604,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
             ? [
                 el("span", {
                   className: "signers-note mono",
-                  textContent: `Approved by ${row.signers.map((s) => shorten(s, 6, 4)).join(", ")}`,
+                  textContent: signersText(row.signers),
                 }),
               ]
             : []),

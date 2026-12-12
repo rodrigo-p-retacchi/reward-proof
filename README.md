@@ -84,23 +84,24 @@ An earlier quorum campaign (`ff064fd2…`) ran both claims on the current valida
 
 The current campaign (`6df71a2d…`), which the frontend points to, exercises the full lifecycle on the same validator with outgoing LP transfer deduction enabled (wallet A: 600 net LP → 70.588235 ADA; wallet B: 400 minted − 100 burned − 50 transferred out = 250 net LP → 29.411764 ADA):
 
-| Step | Transaction |
-|---|---|
-| Create campaign with 2 of 3 quorum operator (100 ADA) | [`e3731724…`](https://preprod.cardanoscan.io/transaction/e37317248578c15c58dd81a6da9c7f1a941927f80887ee11b7a1b3d285ea59c9) |
-| Publish a wrong root with two quorum approvals | [`cfc299f1…`](https://preprod.cardanoscan.io/transaction/cfc299f18f375ac53ee191f2b504fdc732794c3a4b074acf283fb21a7dea2c0a) |
-| Sponsor vetoes the wrong root (1/2) | [`324aa7fb…`](https://preprod.cardanoscan.io/transaction/324aa7fb720b3a10a001938f7a6f979848d517cf55cb7e4314e4ee801dc1cc33) |
-| Publish the right root with two quorum approvals | [`448c2999…`](https://preprod.cardanoscan.io/transaction/448c299997d3eb9c9ae1d5b1fa4fe6e4d8fc4372d1970012cdb8118f93f0ca17) |
-| Claim 29.411764 ADA with a receipt | [`f9171501…`](https://preprod.cardanoscan.io/transaction/f917150168ab45009619236809a8d50b5a1e9da27b663396d9ce9da2a5fb7c81) |
+### Preprod evidence
+
+- Campaign created and funded (100 ADA, 2-of-3 quorum operator): [`e37317248578c15c58dd81a6da9c7f1a941927f80887ee11b7a1b3d285ea59c9`](https://preprod.cardanoscan.io/transaction/e37317248578c15c58dd81a6da9c7f1a941927f80887ee11b7a1b3d285ea59c9)
+- Wrong root published (2-of-3 quorum): [`cfc299f18f375ac53ee191f2b504fdc732794c3a4b074acf283fb21a7dea2c0a`](https://preprod.cardanoscan.io/transaction/cfc299f18f375ac53ee191f2b504fdc732794c3a4b074acf283fb21a7dea2c0a)
+- Sponsor vetoed the wrong root (1/2): [`324aa7fb720b3a10a001938f7a6f979848d517cf55cb7e4314e4ee801dc1cc33`](https://preprod.cardanoscan.io/transaction/324aa7fb720b3a10a001938f7a6f979848d517cf55cb7e4314e4ee801dc1cc33)
+- Root published (`448c2999…`): [`448c299997d3eb9c9ae1d5b1fa4fe6e4d8fc4372d1970012cdb8118f93f0ca17`](https://preprod.cardanoscan.io/transaction/448c299997d3eb9c9ae1d5b1fa4fe6e4d8fc4372d1970012cdb8118f93f0ca17) — 2-of-3 quorum: published with signatures from S1 (`a24cdb…fa44`) and S2 (`136ef1…1964`); S3 (`433244…9135`) did not sign. Check the transaction's witnesses on Cardanoscan.
+- Claim 29.411764 ADA with a receipt: [`f917150168ab45009619236809a8d50b5a1e9da27b663396d9ce9da2a5fb7c81`](https://preprod.cardanoscan.io/transaction/f917150168ab45009619236809a8d50b5a1e9da27b663396d9ce9da2a5fb7c81)
+- Rejected double claim: on Cardano a script-rejected transaction never enters a block, so it has no on-chain hash; it is verified by `claim_rejects_double_claim` in `on-chain/lib/reward_proof/campaign.test.ak` and the Yaci DevKit end-to-end test in `off-chain/src/contract.integration.test.ts`.
 
 70.588235 ADA remains open to claim for wallet A. The sponsor can take back what is left and the 12 ADA reserve after the claim deadline (2026-12-19 16:01 UTC).
 
 ## Security properties
 
-- **Double satisfaction:** each claim payout must carry the spent campaign input's `OutputReference` as an inline datum (`on-chain/lib/reward_proof/campaign.ak`), so two campaigns cannot share one payout output.
+- **Double satisfaction:** each claim payout must carry the spent campaign input's `OutputReference` as an inline datum (`on-chain/lib/reward_proof/campaign.ak`, tested by `claim_rejects_payment_tagged_for_other_input`).
 - **No double claims:** each claimed leaf sets its bit in an on-chain bitmap stored in the campaign datum and mints a unique receipt token (`on-chain/lib/reward_proof/receipt.ak`).
 - **No single-key root publishing:** a campaign operator can be a 2-of-3 quorum withdraw-zero script (`on-chain/lib/reward_proof/quorum.ak`), and the sponsor can veto any wrong root during the dispute window before claims open.
-- **Pause cannot freeze funds:** the protocol Settings pause flag blocks new campaign creation only; existing claims, vetoes and refunds remain open.
-- **API keys stay off the client:** `BLOCKFROST_PROJECT_ID` is injected server-side by the Vite dev proxy or Cloudflare Worker and never bundled into browser JS (verified by `frontend/src/bundle.secret.test.ts`).
+- **Pause cannot freeze funds:** the protocol Settings pause flag (`@contracts-library/meshjs`) blocks new campaign creation only; existing claims, vetoes and refunds remain open.
+- **API keys stay off the client:** `BLOCKFROST_PROJECT_ID` is injected server-side by the Vite dev proxy or Cloudflare Worker (`frontend/worker.ts`) and never bundled into browser JS (verified by `frontend/src/bundle.secret.test.ts`).
 
 ## Architecture
 

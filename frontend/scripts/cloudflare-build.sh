@@ -6,9 +6,13 @@ REPO_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)"
 
 if ! command -v aiken >/dev/null 2>&1; then
   AIKEN_VERSION="v1.1.24"
+  case "$(uname -m)" in
+    arm64|aarch64) TARGET="aarch64-unknown-linux-musl" ;;
+    *) TARGET="x86_64-unknown-linux-musl" ;;
+  esac
   AIKEN_DIR="/tmp/aiken-$AIKEN_VERSION"
   mkdir -p "$AIKEN_DIR"
-  curl -fsSL "https://github.com/aiken-lang/aiken/releases/download/$AIKEN_VERSION/aiken-$AIKEN_VERSION-x86_64-unknown-linux-musl.tar.gz" \
+  curl -fsSL "https://github.com/aiken-lang/aiken/releases/download/$AIKEN_VERSION/aiken-$TARGET.tar.gz" \
     | tar -xz -C "$AIKEN_DIR"
   AIKEN_BIN="$(find "$AIKEN_DIR" -type f -name aiken | head -n 1)"
   chmod +x "$AIKEN_BIN"

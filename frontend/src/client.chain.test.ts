@@ -81,6 +81,8 @@ describe("recomputeRoot", () => {
     const result = recomputeRoot(manifest, proposed(treeFor(leaves).root));
     expect(result.matches).toBe(true);
     expect(result.recomputed).toBe(result.published);
+    expect(result.breakdown).toHaveLength(2);
+    expect(result.breakdown.map((row) => row.net)).toEqual([5n, 15n]);
   });
 
   it("fails on another root", () => {
@@ -157,7 +159,13 @@ describe("operatorView", () => {
   it("shows the quorum terms only when they rebuild the operator script hash", async () => {
     const { quorumScript } = await import("reward-proof-off-chain");
     const hash = quorumScript({ signers, threshold: 2 }, "preprod").scriptHash;
-    expect(operatorView({ kind: "script", hash }, { signers, threshold: 2 })).toEqual({ kind: "script", hash, threshold: 2, signers: 3 });
+    expect(operatorView({ kind: "script", hash }, { signers, threshold: 2 })).toEqual({
+      kind: "script",
+      hash,
+      threshold: 2,
+      signers: 3,
+      quorumSigners: signers,
+    });
     expect(operatorView({ kind: "script", hash }, { signers, threshold: 3 })).toEqual({ kind: "script", hash, threshold: null, signers: null });
     expect(operatorView({ kind: "script", hash: "ff".repeat(28) }, { signers, threshold: 2 }).threshold).toBeNull();
     expect(operatorView({ kind: "script", hash }, undefined).threshold).toBeNull();

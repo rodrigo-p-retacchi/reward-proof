@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { attribute, type Holder, type LpEvent } from "./attribution.js";
+import { attribute, attributeBreakdown, type Holder, type LpEvent } from "./attribution.js";
 
 const NO_STAKE = "0".repeat(56);
 const A = "a".repeat(56);
@@ -234,5 +234,21 @@ describe("attribute", () => {
       RangeError,
     );
     expect(() => attribute([], { budget: -1n, ...slots })).toThrow(RangeError);
+  });
+
+  it("reports minted, burned, transferred out and net balances in attributeBreakdown", () => {
+    const rows = attributeBreakdown(
+      [
+        event(110, [holder(A, 600n), holder(B, 1000n), holder(C, 400n)]),
+        event(120, [], [], [holder(A, 50n), holder(B, 1000n)]),
+        event(130, [], [holder(C, 100n)]),
+      ],
+      { budget: 850n, ...slots },
+    );
+    expect(rows).toEqual([
+      { pkh: A, skh: NO_STAKE, minted: 600n, burned: 0n, transferredOut: 50n, net: 550n, amount: 550n, eligible: true },
+      { pkh: C, skh: NO_STAKE, minted: 400n, burned: 100n, transferredOut: 0n, net: 300n, amount: 300n, eligible: true },
+      { pkh: B, skh: NO_STAKE, minted: 1000n, burned: 0n, transferredOut: 1000n, net: 0n, amount: 0n, eligible: false },
+    ]);
   });
 });

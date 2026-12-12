@@ -1,6 +1,7 @@
 import { BlockfrostProvider, BrowserWallet, deserializeAddress, type BuiltTx, type UTxO } from "@meshsdk/core";
 import {
   attribute,
+  attributeBreakdown,
   bitmapIsSet,
   CampaignContract,
   decodeDatum,
@@ -15,10 +16,11 @@ import {
   quorumScript,
   submitOnce,
 } from "reward-proof-off-chain";
-import type { ActivityRow, Campaign, CampaignClient, ClaimEvidence, Operator, Overview, Reward, RootCheck } from "./client.js";
+import type { ActivityRow, BreakdownRow, Campaign, CampaignClient, ClaimEvidence, Operator, Overview, Reward, RootCheck } from "./client.js";
 import { checkClaim, type ChainBlock, type ChainTx } from "./claim-check.js";
-import { describeStep, rewardRows } from "./overview.js";
+import { addressOf, describeStep, rewardRows } from "./overview.js";
 import { loadDeployment, type AttributionManifest, type PreprodDeployment, type QuorumInfo } from "./deployment.js";
+import { requiredSignersFromTxCbor } from "./tx-signers.js";
 
 const NETWORK = "preprod";
 const PREPROD_NETWORK_ID = 0;
@@ -78,7 +80,22 @@ export function operatorView(operator: CampaignDatum["operator"], quorum: Quorum
   } catch {
     return unknown;
   }
-  return { ...unknown, threshold: quorum.threshold, signers: quorum.signers.length };
+  return { ...unknown, threshold: quorum.threshold, signers: quorum.signers.length, quorumSigners: [...quorum.signers] };
+}
+
+export function breakdownRows(manifest: ResolvedAttribution, networkId = PREPROD_NETWORK_ID): BreakdownRow[] {
+  const { events, budget, fromSlot, toSlot } = manifest;
+  return attributeBreakdown(events, { budget, fromSlot, toSlot }).map((entry) => ({
+    address: addressOf(entry, networkId),
+    pkh: entry.pkh,
+    skh: entry.skh,
+    minted: entry.minted,
+    burned: entry.burned,
+    transferredOut: entry.transferredOut,
+    net: entry.net,
+    amount: entry.amount,
+    eligible: entry.eligible,
+  }));
 }
 
 export function leafOf(leaves: RewardLeaf[], identity: Identity): RewardLeaf | undefined {
@@ -100,6 +117,7 @@ export function recomputeRoot(
     leaves: leaves.length,
     publishedLeaves: datum.phase.totalLeaves,
     matches: recomputed === datum.phase.root && total === datum.phase.totalAmount && leaves.length === datum.phase.totalLeaves,
+    breakdown: breakdownRows(manifest),
   };
 }
 
@@ -151,12 +169,15 @@ export class ChainCampaignClient implements CampaignClient {
     const { deployment, contract, utxo, datum } = await this.read();
     const attribution = await this.resolved(deployment);
     const leaves = attributedLeaves(attribution);
+    const operator = operatorView(datum.operator, deployment.quorum);
+    const activity = await this.activity(contract, deployment.campaignId, operator.quorumSigners).catch(() => []);
+    const latestPublish = [...activity].reverse().find((row) => row.label === "Root published" && row.signers && row.signers.length > 0);
     return {
       campaign: toCampaign(deployment.campaignId, datum, utxo),
-      operator: operatorView(datum.operator, deployment.quorum),
+      operator: latestPublish?.signers ? { ...operator, approvedBy: latestPublish.signers } : operator,
       total: datum.phase.kind === "proposed" ? datum.phase.totalAmount : null,
       rewards: rewardRows(leaves, datum, PREPROD_NETWORK_ID),
-      activity: await this.activity(contract, deployment.campaignId).catch(() => []),
+      activity,
       contractAddress: contract.scripts.address,
       attribution: {
         lpUnit: attribution.lpUnit,
@@ -256,7 +277,7 @@ export class ChainCampaignClient implements CampaignClient {
     return this.viewer;
   }
 
-  private async activity(contract: CampaignContract, campaignId: string): Promise<ActivityRow[]> {
+  private async activity(contract: CampaignContract, campaignId: string, quorumSigners?: string[]): Promise<ActivityRow[]> {
     const unit = contract.scripts.policyId + campaignId;
     const txs: { tx_hash: string; block_time: number }[] = [];
     for (let page = 1; page <= 10; page++) {
@@ -266,6 +287,7 @@ export class ChainCampaignClient implements CampaignClient {
       txs.push(...batch);
       if (batch.length < 100) break;
     }
+    const allowed = quorumSigners ? new Set(quorumSigners) : null;
     const rows: ActivityRow[] = [];
     let previous: CampaignDatum | null = null;
     for (const tx of txs) {
@@ -279,7 +301,18 @@ export class ChainCampaignClient implements CampaignClient {
       } catch {
         next = null;
       }
-      rows.push({ txHash: tx.tx_hash, time: tx.block_time * 1000, label: describeStep(previous, next) });
+      const label = describeStep(previous, next);
+      let signers: string[] | undefined;
+      if (label === "Root published" && allowed !== null) {
+        try {
+          const raw: { cbor?: string } = await this.provider.get(`txs/${tx.tx_hash}/cbor`);
+          const found = raw.cbor ? requiredSignersFromTxCbor(raw.cbor).filter((s) => allowed.has(s)) : [];
+          if (found.length > 0) signers = found;
+        } catch {
+          signers = undefined;
+        }
+      }
+      rows.push({ txHash: tx.tx_hash, time: tx.block_time * 1000, label, ...(signers ? { signers } : {}) });
       previous = next;
     }
     return rows;

@@ -11,11 +11,12 @@ const STAKE = "5".repeat(56);
 const holder = (pkh: string, qty: bigint, skh: string = NO_STAKE): Holder => ({ pkh, skh, qty });
 
 let counter = 0;
-const event = (slot: number, mints: Holder[], burns: Holder[] = []): LpEvent => ({
+const event = (slot: number, mints: Holder[], burns: Holder[] = [], transfersOut?: Holder[]): LpEvent => ({
   txHash: (counter++).toString(16).padStart(64, "0"),
   slot,
   mints,
   burns,
+  ...(transfersOut === undefined ? {} : { transfersOut }),
 });
 
 const slots = { fromSlot: 100, toSlot: 200 };
@@ -187,8 +188,49 @@ describe("attribute", () => {
     expect(attribute([...events].reverse(), options)).toEqual(expected);
   });
 
+  it("deducts outgoing transfers from the minter without crediting the recipient", () => {
+    const leaves = attribute(
+      [
+        event(110, [holder(A, 600n), holder(C, 400n)]),
+        event(120, [], [], [holder(A, 150n)]),
+        event(130, [], [holder(C, 100n)]),
+      ],
+      { budget: 750n, ...slots },
+    );
+    expect(leaves).toEqual([
+      { index: 0, pkh: A, skh: NO_STAKE, amount: 450n },
+      { index: 1, pkh: C, skh: NO_STAKE, amount: 300n },
+    ]);
+  });
+
+  it("blocks mint-transfer-burn cycling", () => {
+    const leaves = attribute(
+      [
+        event(110, [holder(A, 100n), holder(B, 1000n)]),
+        event(120, [], [], [holder(B, 1000n)]),
+        event(130, [], [holder(C, 1000n)]),
+      ],
+      { budget: 500n, ...slots },
+    );
+    expect(leaves).toEqual([{ index: 0, pkh: A, skh: NO_STAKE, amount: 500n }]);
+  });
+
+  it("ignores outgoing transfers outside the slot window", () => {
+    const leaves = attribute(
+      [event(150, [holder(A, 10n)]), event(201, [], [], [holder(A, 10n)])],
+      { budget: 7n, ...slots },
+    );
+    expect(leaves).toEqual([{ index: 0, pkh: A, skh: NO_STAKE, amount: 7n }]);
+  });
+
   it("rejects negative quantities and budgets", () => {
     expect(() => attribute([event(150, [holder(A, -1n)])], { budget: 1n, ...slots })).toThrow(
+      RangeError,
+    );
+    expect(() => attribute([event(150, [], [holder(A, -1n)])], { budget: 1n, ...slots })).toThrow(
+      RangeError,
+    );
+    expect(() => attribute([event(150, [], [], [holder(A, -1n)])], { budget: 1n, ...slots })).toThrow(
       RangeError,
     );
     expect(() => attribute([], { budget: -1n, ...slots })).toThrow(RangeError);

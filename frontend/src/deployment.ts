@@ -5,6 +5,7 @@ export type AttributionManifest = {
   fromSlot: number;
   toSlot: number;
   budget: bigint;
+  includeTransfers?: boolean;
   events?: LpEvent[];
 };
 
@@ -65,6 +66,7 @@ function events(value: unknown): LpEvent[] {
       slot: slot(event.slot, `${where}.slot`),
       mints: holders(event.mints, `${where}.mints`),
       burns: holders(event.burns, `${where}.burns`),
+      ...(event.transfersOut === undefined ? {} : { transfersOut: holders(event.transfersOut, `${where}.transfersOut`) }),
     };
   });
 }
@@ -75,11 +77,15 @@ function attribution(value: unknown): AttributionManifest {
   const fromSlot = slot(manifest.fromSlot, "attribution.fromSlot");
   const toSlot = slot(manifest.toSlot, "attribution.toSlot");
   if (toSlot < fromSlot) fail("attribution.toSlot must not be before attribution.fromSlot.");
+  if (manifest.includeTransfers !== undefined && typeof manifest.includeTransfers !== "boolean") {
+    fail("attribution.includeTransfers must be a boolean.");
+  }
   return {
     lpUnit: manifest.lpUnit,
     fromSlot,
     toSlot,
     budget: bigintString(manifest.budget, "attribution.budget"),
+    ...(manifest.includeTransfers === undefined ? {} : { includeTransfers: manifest.includeTransfers }),
     ...(manifest.events === undefined ? {} : { events: events(manifest.events) }),
   };
 }

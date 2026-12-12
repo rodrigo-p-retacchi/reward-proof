@@ -1,6 +1,12 @@
 export type Holder = { pkh: string; skh: string; qty: bigint };
 
-export type LpEvent = { txHash: string; slot: number; mints: Holder[]; burns: Holder[] };
+export type LpEvent = {
+  txHash: string;
+  slot: number;
+  mints: Holder[];
+  burns: Holder[];
+  transfersOut?: Holder[];
+};
 
 export type Leaf = { index: number; pkh: string; skh: string; amount: bigint };
 
@@ -35,6 +41,9 @@ export function attribute(events: LpEvent[], options: AttributionOptions): Leaf[
       apply(holder, 1n);
     }
     for (const holder of event.burns) {
+      apply(holder, -1n);
+    }
+    for (const holder of event.transfersOut ?? []) {
       apply(holder, -1n);
     }
   }

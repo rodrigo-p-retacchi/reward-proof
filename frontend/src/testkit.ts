@@ -1,8 +1,17 @@
-import type { Campaign, CampaignClient } from "./client.js";
+import type { Campaign, CampaignClient, RewardRow } from "./client.js";
 import { MockCampaignClient, demoCampaign } from "./client.mock.js";
 import { mountDashboard, type Dashboard } from "./dashboard.js";
-import { SAMPLE_HOLDER, sampleRows } from "./demo.js";
 import { addressOf } from "./overview.js";
+
+const FIXTURE_HOLDER = 3;
+const FIXTURE_PKHS = ["10".repeat(28), "11".repeat(27) + "12", "12".repeat(28), "13".repeat(28), "14".repeat(28)];
+
+function fixtureRows(): RewardRow[] {
+  return FIXTURE_PKHS.map((pkh, index) => {
+    const skh = index === FIXTURE_HOLDER ? "57".repeat(28) : "00".repeat(28);
+    return { index, address: addressOf({ pkh, skh }, 0), pkh, skh, amount: 10_000_000n, claimed: false };
+  });
+}
 
 export const PUBLISHED = 1_000_000;
 export const DISPUTE_END = PUBLISHED + 60_000;
@@ -59,19 +68,19 @@ export type World = {
   inner: MockCampaignClient;
   clock: { now: number };
   host: HTMLElement;
-  rows: ReturnType<typeof sampleRows>;
+  rows: RewardRow[];
   address: string | null;
   initialBudget: bigint;
   mount: (walletId?: string) => Dashboard;
   stop: () => void;
 };
 
-function rowsFor(shape: Shape): ReturnType<typeof sampleRows> {
-  const base = sampleRows();
+function rowsFor(shape: Shape): RewardRow[] {
+  const base = fixtureRows();
   if (shape.rows === "none") return [];
   if (shape.rows === "same-key") {
     return base.map((row) => {
-      if (row.index !== SAMPLE_HOLDER) return row;
+      if (row.index !== FIXTURE_HOLDER) return row;
       const skh = "58".repeat(28);
       return { ...row, skh, address: addressOf({ pkh: row.pkh, skh }, 0) };
     });
@@ -114,7 +123,7 @@ function wrap(inner: MockCampaignClient, campaign: () => Campaign): Probe {
 
 export function buildWorld(phase: PhaseName, role: Role, shape: Shape, time: number): World {
   const rows = rowsFor(shape);
-  const holder = sampleRows()[SAMPLE_HOLDER]!;
+  const holder = fixtureRows()[FIXTURE_HOLDER]!;
   const clock = { now: time };
   const total = rows.reduce((sum, row) => sum + row.amount, 0n);
   const sponsorPkh = role === "sponsor-holder" ? holder.pkh : role === "sponsor-only" ? "aa".repeat(28) : "00".repeat(28);

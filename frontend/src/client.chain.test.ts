@@ -133,6 +133,21 @@ describe("resolveAttribution", () => {
     const resolved = await resolveAttribution(bare, fetcher as never);
     expect(resolved.events).toEqual([]);
     expect(calls[0]).toContain(`assets/${manifest.lpUnit}/history`);
+    expect(calls[1]).toContain(`assets/${manifest.lpUnit}/transactions`);
+  });
+
+  it("skips transfer transactions when includeTransfers is false", async () => {
+    const { events: _events, ...bare } = manifest;
+    const calls: string[] = [];
+    const fetcher = {
+      get: async (path: string) => {
+        calls.push(path);
+        return [];
+      },
+    };
+    await resolveAttribution({ ...bare, includeTransfers: false }, fetcher as never);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain(`assets/${manifest.lpUnit}/history`);
   });
 });
 

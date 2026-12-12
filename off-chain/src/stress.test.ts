@@ -153,6 +153,7 @@ const events = (max: number) =>
         slot: fc.integer({ min: 0, max: 1000 }),
         mints: fc.array(fc.record({ who: fc.constantFrom(...owners), qty: fc.bigInt({ min: 0n, max: 1n << 70n }) }), { maxLength: 4 }),
         burns: fc.array(fc.record({ who: fc.constantFrom(...owners), qty: fc.bigInt({ min: 0n, max: 1n << 70n }) }), { maxLength: 4 }),
+        transfersOut: fc.array(fc.record({ who: fc.constantFrom(...owners), qty: fc.bigInt({ min: 0n, max: 1n << 70n }) }), { maxLength: 4 }),
       }),
       { maxLength: max },
     ).map((list): LpEvent[] =>
@@ -161,6 +162,7 @@ const events = (max: number) =>
         slot: e.slot,
         mints: e.mints.map((m): Holder => ({ ...m.who, qty: m.qty })),
         burns: e.burns.map((m): Holder => ({ ...m.who, qty: m.qty })),
+        transfersOut: e.transfersOut.map((m): Holder => ({ ...m.who, qty: m.qty })),
       })),
     ),
   );
@@ -182,6 +184,7 @@ describe("attribution: the split of any history", () => {
         for (const e of history) {
           for (const m of e.mints) net.set(`${m.pkh}:${m.skh}`, (net.get(`${m.pkh}:${m.skh}`) ?? 0n) + m.qty);
           for (const b of e.burns) net.set(`${b.pkh}:${b.skh}`, (net.get(`${b.pkh}:${b.skh}`) ?? 0n) - b.qty);
+          for (const t of e.transfersOut ?? []) net.set(`${t.pkh}:${t.skh}`, (net.get(`${t.pkh}:${t.skh}`) ?? 0n) - t.qty);
         }
         for (const [key, value] of net) if (value > 0n) eligible.add(key);
         return paid <= total && (result.length === 0 || total - paid < BigInt(eligible.size));
@@ -252,6 +255,35 @@ describe("attribution: the split of any history", () => {
         const exact2 = (total * q2) / (q1 + q2);
         return find(p1) === exact1 && find(p2) === exact2;
       }),
+      { numRuns: 150 },
+    );
+  });
+
+  it("gives zero credit to arbitrary mint-transfer-burn attack cycles", () => {
+    fc.assert(
+      fc.property(
+        events(20),
+        hash28,
+        hash28,
+        hash28,
+        hash28,
+        fc.array(fc.bigInt({ min: 1n, max: 1n << 70n }), { minLength: 1, maxLength: 8 }),
+        budget,
+        (honest, attackerPkh, attackerSkh, mulePkh, muleSkh, cycles, total) => {
+          const used = new Set(
+            honest.flatMap((e) => [...e.mints, ...e.burns, ...(e.transfersOut ?? [])].map((h) => `${h.pkh}:${h.skh}`)),
+          );
+          fc.pre(!used.has(`${attackerPkh}:${attackerSkh}`) && !used.has(`${mulePkh}:${muleSkh}`));
+          fc.pre(`${attackerPkh}:${attackerSkh}` !== `${mulePkh}:${muleSkh}`);
+          const attack: LpEvent[] = cycles.flatMap((qty, i) => [
+            { txHash: `a${i}`, slot: 10 + i * 3, mints: [{ pkh: attackerPkh, skh: attackerSkh, qty }], burns: [] },
+            { txHash: `b${i}`, slot: 11 + i * 3, mints: [], burns: [], transfersOut: [{ pkh: attackerPkh, skh: attackerSkh, qty }] },
+            { txHash: `c${i}`, slot: 12 + i * 3, mints: [], burns: [{ pkh: mulePkh, skh: muleSkh, qty }] },
+          ]);
+          const text = (leaves: unknown) => JSON.stringify(leaves, (_, v) => (typeof v === "bigint" ? v.toString() : v));
+          return text(attribute([...honest, ...attack], { budget: total, ...window })) === text(attribute(honest, { budget: total, ...window }));
+        },
+      ),
       { numRuns: 150 },
     );
   });

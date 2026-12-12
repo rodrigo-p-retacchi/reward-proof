@@ -12,7 +12,8 @@
     "lpUnit": "66e79db2f7348df706229a3d033c8eb06992ecd9c2919b7539dcbef34c5044454d4f",
     "fromSlot": 0,
     "toSlot": 141363752,
-    "budget": "100000000"
+    "budget": "100000000",
+    "includeTransfers": false
   },
   "quorum": {
     "signers": [

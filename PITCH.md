@@ -13,6 +13,7 @@ stateDiagram-v2
     Proposed --> Proposed: holder claims after the window
     Funded --> [*]: sponsor refunds after the deadline
     Proposed --> [*]: sponsor refunds what is left after the deadline
+    Vetoed --> [*]: sponsor refunds after the deadline
 ```
 
 
@@ -25,18 +26,24 @@ stateDiagram-v2
 
 ## Problem
 
-Projects that run incentive campaigns (liquidity rewards, usage rewards, airdrops) usually compute who gets what in a private script and then send payments themselves. Users cannot check the numbers, the sponsor has to trust the operator, and paying many addresses one by one is slow and costly. reward-proof makes the split reproducible by anyone, gives the sponsor a veto before money moves, and lets each user pull their own reward instead of waiting for a push.
+Projects that run incentive campaigns on Cardano (liquidity rewards, usage rewards, airdrops) usually compute who gets what in a private script, distribute payouts manually from a single admin key, and cannot hand treasuries or users a verifiable reconciliation. Users cannot check the numbers, sponsors must trust a single operator key, and pushing payouts address by address is slow and expensive.
+
+reward-proof addresses these gaps directly:
+- **Reproducible attribution and auditable evidence:** anyone can recompute the reward split from on-chain LP history in the browser, verify the published Merkle root, and export a SHA-256 fingerprinted JSON evidence bundle. Outgoing LP transfers from a minter are deducted without crediting secondary recipients, preventing mint-transfer-burn gaming while keeping secondary purchases at zero.
+- **No single-key failure mode:** a 2-of-3 quorum stake script publishes roots, the sponsor can veto a bad root during the dispute window, and protocol Settings can only pause *new* campaign creation—never freeze a live campaign's publish, veto, claim, or refund path.
+- **Pull-based payouts:** each user claims their own share with an on-chain Merkle proof and receives a claim receipt token, keeping marginal operator transaction cost near zero as participant count grows.
 
 ## Who pays
 
 - The sponsor funds the reward budget and pays the campaign setup transactions.
-- Each user pays the fee of their own claim transaction.
-- Assumption: sponsors value verifiable distribution and the veto enough to pay a protocol fee on top of the budget.
+- Each user pays the network fee of their own claim transaction (pull model). Because the operator only submits one root transaction regardless of whether there are 50 or 16,384 leaves in a campaign, transaction cost does not scale with user count.
+- Assumption: sponsors and DAOs value verifiable distribution, quorum governance, and audit-ready reconciliation enough to pay a protocol fee on top of the budget.
 
 ## Revenue model
 
-- Protocol fee per campaign, charged when the campaign is funded. Assumption: a flat or percentage fee is acceptable to sponsors; the level is not set yet.
-- Hosted attribution service: the operator side as a service that ingests campaign data, computes the split, builds the tree and publishes the root, so sponsors do not run it themselves.
+- **Protocol fee on funded campaigns (primary, Merkl-style model):** a 2%–3% fee on the campaign budget at creation (following the established DeFi incentive benchmark, where Merkl charges a 3% standard fee on the first $1M). Not yet enforced on-chain in this hackathon build; planned for mainnet after external audit.
+- **Managed attribution & quorum service (secondary, recurring B2B):** operated attribution pipelines, multi-signer quorum operation, and audit-ready reconciliation reports (SHA-256 evidence exports) for treasuries and DAOs that do not want to run their own indexers.
+- **Grounded unit economics:** channeling $1M–$2M/year in Cardano incentive budgets at a 3% fee generates $30k–$60k/year with low infrastructure overhead (indexer/API + minimal compute), funding ongoing maintenance and security audits without relying on token speculation.
 
 ## Costs
 
@@ -56,7 +63,7 @@ Projects that run incentive campaigns (liquidity rewards, usage rewards, airdrop
 
 ## Status
 
-Three campaigns ran on preprod: funded, root published and every reward claimed, from the browser with a CIP-30 wallet and from the command line, with receipts. A fourth campaign has a 2 of 3 quorum as its operator. The transactions are listed in the README.
+Four campaigns ran on Cardano preprod: three on the initial validator (covering wrong-root veto, republish, browser + CLI claims, and receipts) and the current campaign on the redeployed validator with a 2-of-3 quorum operator and full browser + CLI claims with receipts. Every script address, policy ID, and transaction hash is listed in the README.
 
 ## Next steps
 
@@ -64,6 +71,6 @@ Three campaigns ran on preprod: funded, root published and every reward claimed,
 
 - DEX integration: compute rewards directly from DEX activity such as liquidity provision.
 - Sharded budgets: split large campaigns across several budget outputs so many users can claim at the same time.
-- Count LP transfers between holders in the attribution, not only mints and burns.
+- Extend attribution to time-weighted liquidity (TWAP) and live DEX pool contracts.
 - Run a pilot campaign with a real DEX partner on preprod.
 - External audit before mainnet.

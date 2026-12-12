@@ -56,7 +56,12 @@ export async function resolveAttribution(
   fetcher: Parameters<typeof fetchLpEvents>[0],
 ): Promise<ResolvedAttribution> {
   if (manifest.events !== undefined) return { ...manifest, events: manifest.events };
-  return { ...manifest, events: await fetchLpEvents(fetcher, manifest.lpUnit) };
+  return {
+    ...manifest,
+    events: await fetchLpEvents(fetcher, manifest.lpUnit, {
+      includeTransfers: manifest.includeTransfers ?? true,
+    }),
+  };
 }
 
 export function attributedLeaves(manifest: ResolvedAttribution): RewardLeaf[] {

@@ -12,24 +12,47 @@ export type Leaf = { index: number; pkh: string; skh: string; amount: bigint };
 
 export type AttributionOptions = { budget: bigint; fromSlot: number; toSlot: number };
 
-type Position = { pkh: string; skh: string; net: bigint };
+export type AttributionEntry = {
+  pkh: string;
+  skh: string;
+  minted: bigint;
+  burned: bigint;
+  transferredOut: bigint;
+  net: bigint;
+  amount: bigint;
+  eligible: boolean;
+};
+
+type Position = {
+  pkh: string;
+  skh: string;
+  minted: bigint;
+  burned: bigint;
+  transferredOut: bigint;
+};
 
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-export function attribute(events: LpEvent[], options: AttributionOptions): Leaf[] {
+export function attributeBreakdown(events: LpEvent[], options: AttributionOptions): AttributionEntry[] {
   const { budget, fromSlot, toSlot } = options;
   if (budget < 0n) {
     throw new RangeError("budget must not be negative");
   }
 
   const positions = new Map<string, Position>();
-  const apply = (holder: Holder, sign: bigint): void => {
+  const record = (holder: Holder, field: "minted" | "burned" | "transferredOut"): void => {
     if (holder.qty < 0n) {
       throw new RangeError("qty must not be negative");
     }
     const key = `${holder.pkh}:${holder.skh}`;
-    const position = positions.get(key) ?? { pkh: holder.pkh, skh: holder.skh, net: 0n };
-    position.net += sign * holder.qty;
+    const position = positions.get(key) ?? {
+      pkh: holder.pkh,
+      skh: holder.skh,
+      minted: 0n,
+      burned: 0n,
+      transferredOut: 0n,
+    };
+    position[field] += holder.qty;
     positions.set(key, position);
   };
 
@@ -38,29 +61,37 @@ export function attribute(events: LpEvent[], options: AttributionOptions): Leaf[
       continue;
     }
     for (const holder of event.mints) {
-      apply(holder, 1n);
+      record(holder, "minted");
     }
     for (const holder of event.burns) {
-      apply(holder, -1n);
+      record(holder, "burned");
     }
     for (const holder of event.transfersOut ?? []) {
-      apply(holder, -1n);
+      record(holder, "transferredOut");
     }
   }
 
-  const eligible = [...positions.values()].filter((position) => position.net > 0n);
-  const total = eligible.reduce((sum, position) => sum + position.net, 0n);
-  if (total === 0n) {
-    return [];
-  }
+  const raw = [...positions.values()].map((p) => {
+    const signed = p.minted - p.burned - p.transferredOut;
+    return { ...p, net: signed > 0n ? signed : 0n };
+  });
+  const total = raw.reduce((sum, p) => sum + p.net, 0n);
 
-  return eligible
-    .map((position) => ({
-      pkh: position.pkh,
-      skh: position.skh,
-      amount: (budget * position.net) / total,
-    }))
-    .filter((leaf) => leaf.amount > 0n)
-    .sort((a, b) => compare(a.pkh, b.pkh) || compare(a.skh, b.skh))
-    .map((leaf, index) => ({ index, ...leaf }));
+  return raw
+    .map((p) => {
+      const amount = total > 0n && p.net > 0n ? (budget * p.net) / total : 0n;
+      return { ...p, amount, eligible: amount > 0n };
+    })
+    .sort((a, b) => Number(b.eligible) - Number(a.eligible) || compare(a.pkh, b.pkh) || compare(a.skh, b.skh));
+}
+
+export function attribute(events: LpEvent[], options: AttributionOptions): Leaf[] {
+  return attributeBreakdown(events, options)
+    .filter((entry) => entry.eligible)
+    .map((entry, index) => ({
+      index,
+      pkh: entry.pkh,
+      skh: entry.skh,
+      amount: entry.amount,
+    }));
 }

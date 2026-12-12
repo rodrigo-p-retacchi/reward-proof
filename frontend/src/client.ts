@@ -22,9 +22,28 @@ export type RewardRow = {
   claimed: boolean;
 };
 
-export type ActivityRow = { txHash: string; time: number; label: string };
+export type ActivityRow = { txHash: string; time: number; label: string; signers?: string[] };
 
-export type Operator = { kind: "key" | "script"; hash: string; threshold: number | null; signers: number | null };
+export type Operator = {
+  kind: "key" | "script";
+  hash: string;
+  threshold: number | null;
+  signers: number | null;
+  quorumSigners?: string[];
+  approvedBy?: string[];
+};
+
+export type BreakdownRow = {
+  address: string;
+  pkh: string;
+  skh: string;
+  minted: bigint;
+  burned: bigint;
+  transferredOut: bigint;
+  net: bigint;
+  amount: bigint;
+  eligible: boolean;
+};
 
 export type Overview = {
   campaign: Campaign;
@@ -36,7 +55,14 @@ export type Overview = {
   attribution: { lpUnit: string; events: number; fromSlot: number; toSlot: number } | null;
 };
 
-export type RootCheck = { published: string; recomputed: string; matches: boolean; leaves?: number; publishedLeaves?: number };
+export type RootCheck = {
+  published: string;
+  recomputed: string;
+  matches: boolean;
+  leaves?: number;
+  publishedLeaves?: number;
+  breakdown?: BreakdownRow[];
+};
 
 export type ClaimCheck = { label: string; passed: boolean; optional?: boolean };
 

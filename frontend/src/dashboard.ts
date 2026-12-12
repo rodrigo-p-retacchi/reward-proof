@@ -56,6 +56,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
   const deadlineNote = el("div", { className: "label" });
   const operatorValue = el("div", { className: "value", textContent: "…" });
   const operatorNote = el("div", { className: "label" });
+  const operatorSigners = el("div", { className: "signer-list" });
 
   const stepsList = el(
     "ol",
@@ -162,6 +163,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
             el("div", { className: "label", textContent: "Who publishes the root" }),
             operatorValue,
             operatorNote,
+            operatorSigners,
           ]),
         ]),
       ]),
@@ -299,8 +301,9 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
   function runVerify(): void {
     void run("verify", verifyResult, async () => {
       showLoading(verifyResult, "Reading the chain and recomputing the root…");
-      const { published, recomputed, matches, leaves, publishedLeaves } = await client.verifyRoot();
+      const { published, recomputed, matches, leaves, publishedLeaves, breakdown } = await client.verifyRoot();
       const attribution = state.overview?.attribution;
+      const unit = state.overview?.campaign.rewardUnit ?? "lovelace";
       verifyResult.className = `result ${matches ? "ok success" : "bad error"}`;
       verifyResult.replaceChildren(
         el("div", { className: "verdict" }, [
@@ -314,6 +317,38 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
           : []),
         ...(attribution
           ? [el("p", { className: "hint", textContent: `Built from ${attribution.events} LP token events (slots ${attribution.fromSlot} to ${attribution.toSlot}).` })]
+          : []),
+        ...(breakdown && breakdown.length > 0
+          ? [
+              el("div", { className: "table-wrap breakdown-wrap" }, [
+                el("table", { className: "breakdown" }, [
+                  el("thead", {}, [
+                    el("tr", {}, [
+                      el("th", { textContent: "Holder" }),
+                      el("th", { className: "num", textContent: "Minted" }),
+                      el("th", { className: "num", textContent: "Burned" }),
+                      el("th", { className: "num", textContent: "Out" }),
+                      el("th", { className: "num", textContent: "Net LP" }),
+                      el("th", { className: "num", textContent: "Reward" }),
+                    ]),
+                  ]),
+                  el(
+                    "tbody",
+                    {},
+                    breakdown.map((row) =>
+                      el("tr", { className: row.eligible ? "" : "ineligible" }, [
+                        el("td", {}, [link(shorten(row.address, 12, 6), explorerAddressUrl(row.address), "hash")]),
+                        el("td", { className: "num mono", textContent: row.minted.toString() }),
+                        el("td", { className: "num mono", textContent: row.burned.toString() }),
+                        el("td", { className: "num mono", textContent: row.transferredOut.toString() }),
+                        el("td", { className: "num mono", textContent: row.net.toString() }),
+                        el("td", { className: "num mono", textContent: row.eligible ? amountText(row.amount, unit) : "0" }),
+                      ]),
+                    ),
+                  ),
+                ]),
+              ]),
+            ]
           : []),
       );
     });
@@ -499,6 +534,14 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
         el("li", {}, [
           el("span", { className: "when", textContent: formatDateTime(row.time) }),
           el("span", { className: "what", textContent: row.label }),
+          ...(row.signers && row.signers.length > 0
+            ? [
+                el("span", {
+                  className: "signers-note mono",
+                  textContent: `Approved by ${row.signers.map((s) => shorten(s, 6, 4)).join(", ")}`,
+                }),
+              ]
+            : []),
           link(shorten(row.txHash, 8, 6), explorerTxUrl(row.txHash), "hash"),
           copyButton(row.txHash),
           ...(row.label.startsWith("Reward claimed") ? [checkButton(row.txHash)] : []),
@@ -570,12 +613,26 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     if (operator.kind === "key") {
       operatorValue.textContent = "One key";
       operatorNote.textContent = `Key ${shorten(operator.hash, 8, 6)}`;
+      operatorSigners.replaceChildren();
     } else if (operator.threshold !== null && operator.signers !== null) {
       operatorValue.textContent = `${operator.threshold} of ${operator.signers} quorum`;
       operatorNote.textContent = `Any ${operator.threshold} of ${operator.signers} signers must approve each root. Script ${shorten(operator.hash, 8, 6)}`;
+      const approved = new Set(operator.approvedBy ?? []);
+      operatorSigners.replaceChildren(
+        ...(operator.quorumSigners ?? []).map((hash, i) => {
+          const signed = approved.has(hash);
+          const suffix = approved.size === 0 ? "" : signed ? " ✓" : "";
+          return el("span", {
+            className: `signer-chip mono${signed ? " signed" : ""}`,
+            title: signed ? `Signer ${i + 1} approved the latest root (${hash})` : `Signer ${i + 1} (${hash})`,
+            textContent: `S${i + 1} ${shorten(hash, 6, 4)}${suffix}`,
+          });
+        }),
+      );
     } else {
       operatorValue.textContent = "Script quorum";
       operatorNote.textContent = `Script ${shorten(operator.hash, 8, 6)}`;
+      operatorSigners.replaceChildren();
     }
     if (campaign.claimDeadline > now) {
       deadlineValue.textContent = formatCountdown(campaign.claimDeadline - now);

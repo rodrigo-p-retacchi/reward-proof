@@ -20,6 +20,8 @@ The operator can be one key or a quorum, for example 2 of 3 signers. A quorum ne
 
 ## Live on preprod
 
+Hosted frontend: **https://reward-proof.rpr-site.workers.dev** (works read-only without a wallet; connect Eternl/Lace on preprod to claim, veto, or refund).
+
 | Item | Value |
 |---|---|
 | Campaign script address | `addr_test1wrp753yrfqe73rf92cmx2eyzjx4xhl29mandwxzqr3u5rzg6v4a5a` |

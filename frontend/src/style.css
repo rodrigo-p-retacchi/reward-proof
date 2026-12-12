@@ -742,3 +742,40 @@ body {
   justify-self: start;
   margin-top: var(--s1);
 }
+
+.signer-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: var(--s2);
+}
+
+.signer-chip {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+
+.signer-chip.signed {
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.signers-note {
+  font-size: 12px;
+  color: var(--success);
+}
+
+.breakdown-wrap {
+  margin-top: var(--s3);
+}
+
+.breakdown {
+  font-size: 13px;
+}
+
+.breakdown tr.ineligible td {
+  color: var(--muted);
+}

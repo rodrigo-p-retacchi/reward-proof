@@ -57,6 +57,20 @@ async function signAndSubmit(built: BuiltTx): Promise<string> {
   return built.txHash;
 }
 
+async function topup(provider: YaciProvider, address: string, ada: string, tries = 15): Promise<void> {
+  let lastError: unknown;
+  for (let i = 0; i < tries; i++) {
+    try {
+      await provider.addressTopup(address, ada);
+      return;
+    } catch (error) {
+      lastError = error;
+      await wait(2000);
+    }
+  }
+  throw lastError;
+}
+
 /** Poll `fn` until `ok(result)` or we run out of tries. */
 async function poll<T>(
   fn: () => Promise<T>,
@@ -88,9 +102,9 @@ async function poll<T>(
     await wallet.init();
     const address = await wallet.getChangeAddress();
 
-    await provider.addressTopup(address, "10");
-    await provider.addressTopup(address, "10000");
-    await provider.addressTopup(address, "10000");
+    await topup(provider, address, "10");
+    await topup(provider, address, "10000");
+    await topup(provider, address, "10000");
     await poll(
       () => provider.fetchAddressUTxOs(address),
       (utxos) => utxos.length >= 3,
@@ -172,8 +186,8 @@ async function poll<T>(
     });
     await stranger.init();
     const strangerAddress = await stranger.getChangeAddress();
-    await provider.addressTopup(strangerAddress, "10");
-    await provider.addressTopup(strangerAddress, "10000");
+    await topup(provider, strangerAddress, "10");
+    await topup(provider, strangerAddress, "10000");
     await poll(
       () => provider.fetchAddressUTxOs(strangerAddress),
       (utxos) => utxos.length >= 2,

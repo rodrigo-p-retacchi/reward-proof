@@ -1,5 +1,5 @@
 {
-  "campaignId": "ff064fd238785348c8d607ec1fc3e7c36838e4589ed9aa9421362866195d4b4a",
+  "campaignId": "6df71a2d52e648ac4075871fa1443f302da1241b3a23fbeb4bfe40cfc1d3cc6d",
   "settings": {
     "seedUtxo": {
       "txHash": "dcc3dd6be4ef04097ae69f1f3fe6acd1dc2bcdd6307d1648625b790136227fab",
@@ -11,9 +11,8 @@
   "attribution": {
     "lpUnit": "66e79db2f7348df706229a3d033c8eb06992ecd9c2919b7539dcbef34c5044454d4f",
     "fromSlot": 0,
-    "toSlot": 141363752,
-    "budget": "100000000",
-    "includeTransfers": false
+    "toSlot": 141408127,
+    "budget": "100000000"
   },
   "quorum": {
     "signers": [

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { IFetcher } from "@meshsdk/core";
 import { pubKeyAddress, scriptAddress, serializeAddressObj } from "@meshsdk/core";
 
-import { attribute } from "./attribution.js";
+import { attribute, attributeBreakdown } from "./attribution.js";
 import { fetchLpEvents } from "./chain-attribution.js";
 
 const UNIT = "aa".repeat(28) + "4c50";
@@ -72,6 +72,10 @@ describe("fetchLpEvents", () => {
       { index: 0, pkh: "01".repeat(28), skh: "00".repeat(28), amount: 450n },
       { index: 1, pkh: "02".repeat(28), skh: "00".repeat(28), amount: 300n },
     ]);
+    const buyer = attributeBreakdown(events, { budget: 750n, fromSlot: 0, toSlot: 100 }).find(
+      (r) => r.pkh === "03".repeat(28),
+    );
+    expect(buyer).toMatchObject({ minted: 0n, transferredIn: 150n, net: 0n, amount: 0n, eligible: false });
   });
 
   it("blocks a mint-transfer-burn attack", async () => {
@@ -141,6 +145,29 @@ describe("fetchLpEvents", () => {
       { index: 0, pkh: "01".repeat(28), skh: "00".repeat(28), amount: 95n },
       { index: 1, pkh: "02".repeat(28), skh: "00".repeat(28), amount: 100n },
     ]);
+  });
+
+  it("stops scanning once transactions pass toSlot", async () => {
+    const requested: string[] = [];
+    const base = fakeFetcher(
+      [{ tx_hash: "m1", action: "minted", amount: "1000" }],
+      {
+        m1: { slot: 10, inputs: [io(addr(9), 0)], outputs: [io(addr(1), 600), io(addr(2), 400)] },
+        later: { slot: 500, inputs: [io(addr(1), 600)], outputs: [io(addr(1), 600)] },
+        muchLater: { slot: 600, inputs: [io(addr(1), 600)], outputs: [io(addr(1), 600)] },
+      },
+      [{ tx_hash: "m1" }, { tx_hash: "later" }, { tx_hash: "muchLater" }],
+    );
+    const spy = {
+      get: async (path: string) => {
+        requested.push(path);
+        return base.get(path);
+      },
+    } as unknown as IFetcher;
+    const events = await fetchLpEvents(spy, UNIT, { fromSlot: 0, toSlot: 100 });
+    expect(events.map((e) => e.txHash)).toEqual(["m1"]);
+    expect(requested.includes("txs/later/utxos")).toBe(false);
+    expect(requested.includes("txs/muchLater/utxos")).toBe(false);
   });
 });
 

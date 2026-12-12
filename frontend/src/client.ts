@@ -40,10 +40,13 @@ export type BreakdownRow = {
   minted: bigint;
   burned: bigint;
   transferredOut: bigint;
+  transferredIn?: bigint;
   net: bigint;
   amount: bigint;
   eligible: boolean;
 };
+
+export type CampaignChoice = { id: string; label: string };
 
 export type Overview = {
   campaign: Campaign;
@@ -53,6 +56,7 @@ export type Overview = {
   activity: ActivityRow[];
   contractAddress: string;
   attribution: { lpUnit: string; events: number; fromSlot: number; toSlot: number } | null;
+  campaigns?: CampaignChoice[];
 };
 
 export type RootCheck = {
@@ -86,6 +90,7 @@ export type Reward = { index: number; amount: bigint; claimed: boolean } | null;
 export interface CampaignClient {
   connect(walletId: string): Promise<string>;
   disconnect(): void;
+  selectCampaign?(campaignId: string): void;
   onProgress?: (message: string) => void;
   getCampaign(): Promise<Campaign>;
   getOverview(): Promise<Overview>;

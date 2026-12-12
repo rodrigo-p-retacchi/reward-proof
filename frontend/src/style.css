@@ -6,7 +6,7 @@
   --border-strong: rgba(255, 255, 255, 0.18);
   --text: #f2f5fb;
   --muted: #98a4bb;
-  --faint: #667289;
+  --faint: #8492aa;
   --accent: #2f6df6;
   --accent-hover: #4a82ff;
   --accent-soft: rgba(47, 109, 246, 0.16);
@@ -124,12 +124,14 @@ a {
   margin: var(--s4) auto var(--s3);
   max-width: 14ch;
   font-size: clamp(40px, 7vw, 68px);
-  line-height: 1.02;
+  line-height: 1.08;
   letter-spacing: -0.035em;
   font-weight: 800;
 }
 
 .hero h1 em {
+  display: inline-block;
+  padding-bottom: 0.08em;
   font-style: normal;
   background: linear-gradient(90deg, #6ea0ff, #34d399);
   -webkit-background-clip: text;
@@ -873,4 +875,32 @@ body {
 
 .breakdown tr.ineligible td {
   color: var(--muted);
+}
+
+.campaign-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s3);
+  margin-bottom: var(--s3);
+  flex-wrap: wrap;
+}
+
+.campaign-select {
+  appearance: none;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  padding: 8px 16px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  max-width: 100%;
+}
+
+.campaign-select:focus-visible {
+  outline: 2px solid var(--accent-hover);
+  outline-offset: 2px;
 }

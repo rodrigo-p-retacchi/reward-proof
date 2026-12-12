@@ -11,11 +11,19 @@ export type AttributionManifest = {
 
 export type QuorumInfo = { threshold: number; signers: string[] };
 
+export type CampaignEntry = {
+  label: string;
+  campaignId: string;
+  attribution: AttributionManifest;
+  quorum?: QuorumInfo;
+};
+
 export type PreprodDeployment = {
   campaignId: string;
   settings: SettingsDeployment;
   attribution: AttributionManifest;
   quorum?: QuorumInfo;
+  campaigns?: CampaignEntry[];
 };
 
 export const DEPLOYMENT_PATH = "deployments/preprod.json";
@@ -67,6 +75,7 @@ function events(value: unknown): LpEvent[] {
       mints: holders(event.mints, `${where}.mints`),
       burns: holders(event.burns, `${where}.burns`),
       ...(event.transfersOut === undefined ? {} : { transfersOut: holders(event.transfersOut, `${where}.transfersOut`) }),
+      ...(event.transfersIn === undefined ? {} : { transfersIn: holders(event.transfersIn, `${where}.transfersIn`) }),
     };
   });
 }
@@ -117,6 +126,36 @@ function settings(value: unknown): SettingsDeployment {
   return info as unknown as SettingsDeployment;
 }
 
+function campaignEntries(value: unknown): CampaignEntry[] {
+  if (!Array.isArray(value)) fail("campaigns must be a list.");
+  return value.map((item, i) => {
+    const where = `campaigns[${i}]`;
+    const entry = record(item, where);
+    if (typeof entry.label !== "string" || entry.label.trim() === "") fail(`${where}.label must be a non-empty string.`);
+    if (typeof entry.campaignId !== "string" || !/^[0-9a-fA-F]{64}$/.test(entry.campaignId)) {
+      fail(`${where}.campaignId must be 64 hex characters.`);
+    }
+    return {
+      label: entry.label,
+      campaignId: entry.campaignId,
+      attribution: attribution(entry.attribution),
+      ...(entry.quorum === undefined ? {} : { quorum: quorum(entry.quorum) }),
+    };
+  });
+}
+
+export function selectCampaignEntry(deployment: PreprodDeployment, campaignId: string | null): PreprodDeployment {
+  if (!campaignId || !deployment.campaigns) return deployment;
+  const entry = deployment.campaigns.find((item) => item.campaignId === campaignId);
+  if (!entry) return deployment;
+  return {
+    ...deployment,
+    campaignId: entry.campaignId,
+    attribution: entry.attribution,
+    quorum: entry.quorum ?? deployment.quorum,
+  };
+}
+
 export function parseDeployment(value: unknown): PreprodDeployment {
   const root = record(value, "the file");
   if (typeof root.campaignId !== "string" || !/^[0-9a-fA-F]{64}$/.test(root.campaignId)) {
@@ -127,6 +166,7 @@ export function parseDeployment(value: unknown): PreprodDeployment {
     settings: settings(root.settings),
     attribution: attribution(root.attribution),
     ...(root.quorum === undefined ? {} : { quorum: quorum(root.quorum) }),
+    ...(root.campaigns === undefined ? {} : { campaigns: campaignEntries(root.campaigns) }),
   };
 }
 

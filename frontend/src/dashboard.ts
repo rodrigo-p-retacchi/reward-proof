@@ -1,7 +1,6 @@
 import { explorerAddressUrl, explorerTxUrl, type CampaignClient, type Overview } from "./client.js";
 import { downloadText, evidenceJson, makeEvidence } from "./evidence.js";
-import { formatAda, formatCountdown, formatDateTime, formatShare, readableError } from "./format.js";
-import { shorten } from "./overview.js";
+import { formatAda, formatCountdown, formatDateTime, formatShare, readableError, shorten } from "./format.js";
 import { canClaim, canRefund, canVeto, isSponsor, statusOf, STEPS, type Availability } from "./rules.js";
 import { el } from "./dom.js";
 import { findWallet, forgetWallet, recalledWallet, rememberWallet } from "./session.js";
@@ -36,9 +35,13 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
   }
 
   const connectButton = el("button", { id: "connect-button", className: "btn secondary small", textContent: "Connect wallet" });
+  const campaignSelect = el("select", { className: "campaign-select", ariaLabel: "Select campaign" });
+  const campaignBar = el("div", { className: "campaign-bar", hidden: true }, [
+    el("span", { className: "label", textContent: "Campaign" }),
+    campaignSelect,
+  ]);
   const defaultLead =
-    "A sponsor funds a campaign. The reward split is published as a Merkle root that anyone can recompute " +
-    "from on-chain data. Each holder claims their own share with a proof.";
+    "Rewards calculated from on-chain liquidity history. Check the math directly from the blockchain before claiming.";
   const lead = el("p", { className: "lead", textContent: defaultLead });
   const statusPill = el("span", { className: "pill plain", textContent: "Loading campaign…" });
   const loadError = el("div", { className: "result" });
@@ -140,6 +143,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
         el("div", { className: "actions" }, [verifyHero, contractLink]),
         loadError,
       ]),
+      campaignBar,
       el("section", { className: "panel stats" }, [
         el("div", {}, [
           el("div", { className: "label", textContent: "Still to claim" }),
@@ -256,13 +260,26 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     claimInput.value = txHash;
   }
 
-  async function loadOverview(): Promise<void> {
-    try {
-      state.overview = await client.getOverview();
-      state.loadError = null;
-    } catch (error) {
-      state.loadError = readableError(error);
-    }
+  let loading: Promise<void> | null = null;
+
+  function loadOverview(fresh = false): Promise<void> {
+    if (fresh && loading) return loading.then(() => loadOverview());
+    loading ??= (async () => {
+      try {
+        state.overview = await client.getOverview();
+        state.loadError = null;
+      } catch (error) {
+        state.loadError = readableError(error);
+      } finally {
+        loading = null;
+      }
+      renderData();
+      renderLive();
+    })();
+    return loading;
+  }
+
+  function render(): void {
     renderData();
     renderLive();
   }
@@ -277,7 +294,13 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
       showError(target, error);
     } finally {
       state.busy = null;
-      await loadOverview();
+      if (name === "claim" || name === "veto" || name === "refund") {
+        await loadOverview(true);
+      } else if (state.overview === null || state.loadError !== null) {
+        await loadOverview();
+      } else {
+        render();
+      }
     }
   }
 
@@ -328,6 +351,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
                       el("th", { className: "num", textContent: "Minted" }),
                       el("th", { className: "num", textContent: "Burned" }),
                       el("th", { className: "num", textContent: "Out" }),
+                      el("th", { className: "num", textContent: "In" }),
                       el("th", { className: "num", textContent: "Net LP" }),
                       el("th", { className: "num", textContent: "Reward" }),
                     ]),
@@ -341,6 +365,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
                         el("td", { className: "num mono", textContent: row.minted.toString() }),
                         el("td", { className: "num mono", textContent: row.burned.toString() }),
                         el("td", { className: "num mono", textContent: row.transferredOut.toString() }),
+                        el("td", { className: "num mono", textContent: (row.transferredIn ?? 0n).toString() }),
                         el("td", { className: "num mono", textContent: row.net.toString() }),
                         el("td", { className: "num mono", textContent: row.eligible ? amountText(row.amount, unit) : "0" }),
                       ]),
@@ -348,6 +373,10 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
                   ),
                 ]),
               ]),
+              el("p", {
+                className: "hint",
+                textContent: "Outgoing LP transfers (Out) reduce the sender's share; incoming transfers (In) earn no reward.",
+              }),
             ]
           : []),
       );
@@ -498,11 +527,32 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     return unit === "lovelace" ? `${formatAda(amount)} ADA` : `${amount.toString()} ${unit.slice(-8)}`;
   }
 
+  campaignSelect.addEventListener("change", () => {
+    if (!client.selectCampaign) return;
+    client.selectCampaign(campaignSelect.value);
+    for (const box of [verifyResult, claimCheckResult, mineResult, sponsorResult]) {
+      box.className = "result";
+      box.replaceChildren();
+    }
+    void loadOverview(true);
+  });
+
   function renderData(): void {
     const overview = state.overview;
     loadError.className = state.loadError ? "result error" : "result";
     loadError.replaceChildren(state.loadError ? `Could not load the campaign. ${state.loadError}` : "");
     if (!overview) return;
+
+    const choices = overview.campaigns ?? [];
+    campaignBar.hidden = choices.length <= 1 || !client.selectCampaign;
+    if (!campaignBar.hidden) {
+      campaignSelect.replaceChildren(
+        ...choices.map((choice) =>
+          el("option", { value: choice.id, textContent: choice.label, selected: choice.id === overview.campaign.id }),
+        ),
+      );
+      campaignSelect.value = overview.campaign.id;
+    }
 
     contractLink.href = explorerAddressUrl(overview.contractAddress);
     const myKeys = state.address ? addressKeys(state.address) : null;
@@ -580,7 +630,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     const campaign = overview.campaign;
     lead.textContent =
       overview.rewards.length > 0
-        ? `${amountText(overview.total ?? campaign.balance, campaign.rewardUnit)} split between ${overview.rewards.length} holders. Anyone can recompute the split, the sponsor can veto it before money moves, and each holder claims their own share.`
+        ? `${amountText(overview.total ?? campaign.balance, campaign.rewardUnit)} for ${overview.rewards.length} liquidity providers. Check the math directly from the blockchain before claiming.`
         : defaultLead;
     const claimedSum = overview.rewards.filter((r) => r.claimed).reduce((sum, r) => sum + r.amount, 0n);
     const totalSum = overview.rewards.reduce((sum, r) => sum + r.amount, 0n);
@@ -673,9 +723,27 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
 
   if (options.walletId) connect(options.walletId);
   else void loadOverview().then(restoreWallet);
-  const timers = [setInterval(renderLive, 1000), setInterval(() => void loadOverview(), 30_000)];
+  const page = app.ownerDocument;
+  let missed = false;
+  function poll(): void {
+    if (page.hidden) {
+      missed = true;
+      return;
+    }
+    void loadOverview();
+  }
+  function resume(): void {
+    if (page.hidden || !missed) return;
+    missed = false;
+    void loadOverview();
+  }
+  page.addEventListener("visibilitychange", resume);
+  const timers = [setInterval(renderLive, 1000), setInterval(poll, 30_000)];
   return {
     refresh: () => void loadOverview(),
-    stop: () => timers.forEach((timer) => clearInterval(timer)),
+    stop: () => {
+      timers.forEach((timer) => clearInterval(timer));
+      page.removeEventListener("visibilitychange", resume);
+    },
   };
 }

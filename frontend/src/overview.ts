@@ -40,6 +40,4 @@ export function describeStep(prev: CampaignDatum | null, next: CampaignDatum | n
   return "Campaign updated";
 }
 
-export function shorten(value: string, head = 10, tail = 6): string {
-  return value.length <= head + tail + 1 ? value : `${value.slice(0, head)}…${value.slice(-tail)}`;
-}
+export { shorten } from "./format.js";

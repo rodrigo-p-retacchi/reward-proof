@@ -6,6 +6,20 @@ interface Env {
 const UPSTREAM = "https://cardano-preprod.blockfrost.io/api/v0";
 const ALLOWED_GET = /^(?:blocks|epochs|addresses|assets|txs|scripts|accounts)\//;
 const ALLOWED_POST = /^tx\/submit$/;
+const IMMUTABLE_TX_GET = /^txs\/[0-9a-f]{64}(?:\/(?:utxos|cbor))?$/i;
+
+function withSecurityHeaders(response: Response): Response {
+  const headers = new Headers(response.headers);
+  headers.set("x-content-type-options", "nosniff");
+  headers.set("x-frame-options", "DENY");
+  headers.set("referrer-policy", "strict-origin-when-cross-origin");
+  headers.set("cross-origin-opener-policy", "same-origin");
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
 
 function isAllowed(method: string, path: string): boolean {
   if (path.includes("..") || path.includes("//")) return false;
@@ -18,7 +32,7 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (!url.pathname.startsWith("/blockfrost/")) {
-      return env.ASSETS.fetch(request);
+      return withSecurityHeaders(await env.ASSETS.fetch(request));
     }
 
     const projectId = env.BLOCKFROST_PROJECT_ID?.trim();
@@ -51,7 +65,9 @@ export default {
     const responseHeaders = new Headers();
     const upstreamType = upstream.headers.get("content-type");
     if (upstreamType) responseHeaders.set("content-type", upstreamType);
-    responseHeaders.set("cache-control", "no-store");
+    const cacheable = request.method === "GET" && upstream.status === 200 && IMMUTABLE_TX_GET.test(path);
+    responseHeaders.set("cache-control", cacheable ? "public, max-age=300" : "no-store");
+    responseHeaders.set("x-content-type-options", "nosniff");
 
     return new Response(upstream.body, {
       status: upstream.status,

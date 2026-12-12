@@ -77,6 +77,7 @@ The campaigns above ran with an earlier version of the campaign validator, so th
 | Register the quorum stake credential | [`f0cd284b…`](https://preprod.cardanoscan.io/transaction/f0cd284b48baf423b572a6886b031c4dc40624a90448e54a5e6ec788dbe13a72) |
 | Create campaign with the quorum as operator (100 ADA) | [`b8e46f92…`](https://preprod.cardanoscan.io/transaction/b8e46f92544f4afd3062bb9de01f0ea1c4e423e63e436f357a99160a7a0c0eea) |
 | Publish the root with two approvals | [`aa41fad8…`](https://preprod.cardanoscan.io/transaction/aa41fad89aa9c4190500544a53ae4d85bf654aa99c99769be77ada65bebbd8c1) |
+| Claim 66.666666 ADA from the browser, with a receipt | [`600caefc…`](https://preprod.cardanoscan.io/transaction/600caefc94d263e174e0e610384145b393e252646decbb2a62127565aa236a2f) |
 | Claim 33.333333 ADA from the CLI, with a receipt | [`9189d449…`](https://preprod.cardanoscan.io/transaction/9189d44979c9abd19511cbd6545836898a5b4e553e5a905a1f720238efd34035) |
 
 The sponsor can take back what is left and the 12 ADA reserve after the claim deadline (2026-12-18 03:42 UTC).

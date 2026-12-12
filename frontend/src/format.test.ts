@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatAda, formatShare } from "./format.js";
+import { formatAda, formatShare, readableError } from "./format.js";
 
 describe("formatAda", () => {
   it("rounds to two decimals instead of truncating", () => {
@@ -15,5 +15,26 @@ describe("formatShare", () => {
   it("returns a percentage with one decimal", () => {
     expect(formatShare(1n, 3n)).toBe("33.3%");
     expect(formatShare(0n, 0n)).toBe("0%");
+  });
+});
+
+describe("readableError with provider responses", () => {
+  const raw = (status: number, message = "The requested component has not been found.") =>
+    new Error(JSON.stringify({ data: { status_code: status, error: "x", message }, headers: { date: "Sat" } }));
+
+  it("turns a raw provider response into one short sentence", () => {
+    expect(readableError(raw(404))).toBe("The network did not find this yet. If you just sent the transaction, wait a few seconds and try again.");
+    expect(readableError(raw(429))).toContain("busy");
+    expect(readableError(raw(403))).toContain("refused");
+    expect(readableError(raw(503))).toContain("not responding");
+    expect(readableError(raw(400, "Invalid address"))).toBe("Invalid address");
+  });
+
+  it("never shows headers or braces", () => {
+    for (const status of [400, 402, 404, 429, 500]) {
+      expect(readableError(raw(status))).not.toMatch(/[{}]|headers|date/);
+    }
+    expect(readableError(new Error("{not json"))).toBe("{not json");
+    expect(readableError(new Error('{"unexpected":true}'))).toBe("The network provider returned an error. Try again.");
   });
 });

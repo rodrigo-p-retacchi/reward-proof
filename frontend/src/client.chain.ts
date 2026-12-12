@@ -12,11 +12,13 @@ import {
   treeFor,
   type CampaignDatum,
   type RewardLeaf,
+  quorumScript,
+  submitOnce,
 } from "reward-proof-off-chain";
-import type { ActivityRow, Campaign, CampaignClient, ClaimEvidence, Overview, Reward } from "./client.js";
+import type { ActivityRow, Campaign, CampaignClient, ClaimEvidence, Operator, Overview, Reward, RootCheck } from "./client.js";
 import { checkClaim, type ChainBlock, type ChainTx } from "./claim-check.js";
 import { describeStep, rewardRows } from "./overview.js";
-import { loadDeployment, type AttributionManifest, type PreprodDeployment } from "./deployment.js";
+import { loadDeployment, type AttributionManifest, type PreprodDeployment, type QuorumInfo } from "./deployment.js";
 
 const NETWORK = "preprod";
 const PREPROD_NETWORK_ID = 0;
@@ -62,6 +64,18 @@ export function attributedLeaves(manifest: ResolvedAttribution): RewardLeaf[] {
   return attribute(events, { budget, fromSlot, toSlot });
 }
 
+export function operatorView(operator: CampaignDatum["operator"], quorum: QuorumInfo | undefined, network: "preprod" | "preview" | "mainnet" = NETWORK): Operator {
+  const unknown: Operator = { kind: operator.kind, hash: operator.hash, threshold: null, signers: null };
+  if (operator.kind !== "script" || quorum === undefined) return unknown;
+  try {
+    const script = quorumScript({ signers: quorum.signers, threshold: quorum.threshold }, network);
+    if (script.scriptHash !== operator.hash) return unknown;
+  } catch {
+    return unknown;
+  }
+  return { ...unknown, threshold: quorum.threshold, signers: quorum.signers.length };
+}
+
 export function leafOf(leaves: RewardLeaf[], identity: Identity): RewardLeaf | undefined {
   return leaves.find((leaf) => leaf.pkh === identity.pkh && leaf.skh === identity.skh);
 }
@@ -69,7 +83,7 @@ export function leafOf(leaves: RewardLeaf[], identity: Identity): RewardLeaf | u
 export function recomputeRoot(
   manifest: ResolvedAttribution,
   datum: CampaignDatum,
-): { published: string; recomputed: string; matches: boolean } {
+): Required<RootCheck> {
   if (datum.phase.kind !== "proposed") throw new Error("No root has been published for this campaign.");
   const leaves = attributedLeaves(manifest);
   if (leaves.length === 0) throw new Error("The attribution manifest produces no rewards.");
@@ -78,7 +92,9 @@ export function recomputeRoot(
   return {
     published: datum.phase.root,
     recomputed,
-    matches: recomputed === datum.phase.root && total === datum.phase.totalAmount,
+    leaves: leaves.length,
+    publishedLeaves: datum.phase.totalLeaves,
+    matches: recomputed === datum.phase.root && total === datum.phase.totalAmount && leaves.length === datum.phase.totalLeaves,
   };
 }
 
@@ -130,15 +146,9 @@ export class ChainCampaignClient implements CampaignClient {
     const { deployment, contract, utxo, datum } = await this.read();
     const attribution = await this.resolved(deployment);
     const leaves = attributedLeaves(attribution);
-    const operator = datum.operator;
     return {
       campaign: toCampaign(deployment.campaignId, datum, utxo),
-      operator: {
-        kind: operator.kind,
-        hash: operator.hash,
-        threshold: operator.kind === "script" ? (deployment.quorum?.threshold ?? null) : null,
-        signers: operator.kind === "script" ? (deployment.quorum?.signers.length ?? null) : null,
-      },
+      operator: operatorView(datum.operator, deployment.quorum),
       total: datum.phase.kind === "proposed" ? datum.phase.totalAmount : null,
       rewards: rewardRows(leaves, datum, PREPROD_NETWORK_ID),
       activity: await this.activity(contract, deployment.campaignId).catch(() => []),
@@ -160,7 +170,7 @@ export class ChainCampaignClient implements CampaignClient {
     return { index: leaf.index, amount: leaf.amount, claimed };
   }
 
-  async verifyRoot(): Promise<{ published: string; recomputed: string; matches: boolean }> {
+  async verifyRoot(): Promise<RootCheck> {
     const { deployment, datum } = await this.read();
     return recomputeRoot(await this.resolved(deployment), datum);
   }
@@ -194,7 +204,7 @@ export class ChainCampaignClient implements CampaignClient {
     const leaf = leafOf(leaves, identity);
     if (!leaf) throw new Error("This wallet has no reward in this campaign.");
     const tree = treeFor(leaves);
-    if (tree.root !== datum.phase.root) {
+    if (tree.root !== datum.phase.root || leaves.length !== datum.phase.totalLeaves) {
       throw new Error("The attribution manifest does not reproduce the published root, so no valid proof exists.");
     }
     return this.submit(await contract.claim(utxo, leaf, tree.proofFor(leaf.index)));
@@ -225,30 +235,45 @@ export class ChainCampaignClient implements CampaignClient {
   }
 
   private reader(): Promise<{ deployment: PreprodDeployment; contract: CampaignContract }> {
-    this.viewer ??= this.load().then((deployment) => ({
-      deployment,
-      contract: new CampaignContract({
-        provider: this.provider,
-        network: NETWORK,
-        settings: settingsRefFor(deployment.settings, PREPROD_NETWORK_ID),
-      }),
-    }));
+    this.viewer ??= this.load()
+      .then((deployment) => ({
+        deployment,
+        contract: new CampaignContract({
+          provider: this.provider,
+          network: NETWORK,
+          settings: settingsRefFor(deployment.settings, PREPROD_NETWORK_ID),
+        }),
+      }))
+      .catch((error: unknown) => {
+        this.viewer = null;
+        throw error;
+      });
     return this.viewer;
   }
 
   private async activity(contract: CampaignContract, campaignId: string): Promise<ActivityRow[]> {
     const unit = contract.scripts.policyId + campaignId;
-    const txs: { tx_hash: string; block_time: number }[] = await this.provider.get(
-      `assets/${unit}/transactions?order=asc&count=100`,
-    );
+    const txs: { tx_hash: string; block_time: number }[] = [];
+    for (let page = 1; page <= 10; page++) {
+      const batch: { tx_hash: string; block_time: number }[] = await this.provider.get(
+        `assets/${unit}/transactions?order=asc&count=100&page=${page}`,
+      );
+      txs.push(...batch);
+      if (batch.length < 100) break;
+    }
     const rows: ActivityRow[] = [];
     let previous: CampaignDatum | null = null;
     for (const tx of txs) {
       const utxos = await this.provider.get(`txs/${tx.tx_hash}/utxos`);
-      const output = (utxos.outputs as { address: string; inline_datum?: string | null }[]).find(
-        (o) => o.address === contract.scripts.address && o.inline_datum,
+      const output = (utxos.outputs as { address: string; inline_datum?: string | null; amount: { unit: string }[] }[]).find(
+        (o) => o.address === contract.scripts.address && o.inline_datum && o.amount.some((a) => a.unit === unit),
       );
-      const next = output ? decodeDatum(output.inline_datum!) : null;
+      let next: CampaignDatum | null = null;
+      try {
+        next = output ? decodeDatum(output.inline_datum!) : null;
+      } catch {
+        next = null;
+      }
       rows.push({ txHash: tx.tx_hash, time: tx.block_time * 1000, label: describeStep(previous, next) });
       previous = next;
     }
@@ -256,7 +281,10 @@ export class ChainCampaignClient implements CampaignClient {
   }
 
   private resolved(deployment: PreprodDeployment): Promise<ResolvedAttribution> {
-    this.attribution ??= resolveAttribution(deployment.attribution, this.provider);
+    this.attribution ??= resolveAttribution(deployment.attribution, this.provider).catch((error: unknown) => {
+      this.attribution = null;
+      throw error;
+    });
     return this.attribution;
   }
 
@@ -272,7 +300,6 @@ export class ChainCampaignClient implements CampaignClient {
     this.onProgress?.("Waiting for your wallet to approve the transaction…");
     await built.sign();
     this.onProgress?.("Submitting the transaction to the network…");
-    await built.submit();
-    return built.txHash;
+    return submitOnce(built, this.provider);
   }
 }

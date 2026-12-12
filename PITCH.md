@@ -50,12 +50,13 @@ Projects that run incentive campaigns (liquidity rewards, usage rewards, airdrop
 - Validator bugs could lock or leak funds. Mitigated by audits, testnet runs and the sponsor refund path, but not removed.
 - A wrong attribution that the sponsor does not veto in time is final for that campaign.
 - The operator role is a point of trust and failure: it may not publish, or publish late. A campaign can name a quorum as operator, such as 2 of 3 signers, so no single key can publish a root. The sponsor refund path covers an operator that never publishes.
+- A hostile sponsor can delay payouts with vetoes, up to `max_vetoes` times, but cannot avoid them: after the last veto the next root cannot be vetoed. A sponsor could try to veto at the last moment so that no time is left to publish again and then refund. The validator blocks this: a campaign must be created with a claim deadline that leaves room for every veto, a new root and the claim window. The operator must publish within one dispute window after each veto, which a quorum or an automated operator can do. Holders can read the terms on chain before they take part.
 - Assumption: claim fees stay low enough that small rewards are still worth claiming.
 - Adoption depends on sponsors moving away from manual distribution.
 
 ## Status
 
-A demo campaign runs on preprod today: funded, root published, and two rewards claimed, one from the browser with a CIP-30 wallet and one from the command line. The transactions are listed in the README.
+Three campaigns ran on preprod: funded, root published and every reward claimed, from the browser with a CIP-30 wallet and from the command line, with receipts. A fourth campaign has a 2 of 3 quorum as its operator. The transactions are listed in the README.
 
 ## Next steps
 
@@ -63,6 +64,6 @@ A demo campaign runs on preprod today: funded, root published, and two rewards c
 
 - DEX integration: compute rewards directly from DEX activity such as liquidity provision.
 - Sharded budgets: split large campaigns across several budget outputs so many users can claim at the same time.
-- Read LP mint and burn history from the chain, so the attribution data no longer comes from a manifest file.
+- Count LP transfers between holders in the attribution, not only mints and burns.
 - Run a pilot campaign with a real DEX partner on preprod.
 - External audit before mainnet.

@@ -272,7 +272,7 @@ export async function waitForTx(
     }
     await wait(2000);
   }
-  throw new Error(`tx ${txHash} was not confirmed in time`);
+  throw new Error(`tx ${txHash} was not confirmed in time. Look the hash up on a block explorer before sending anything again.`);
 }
 
 /**

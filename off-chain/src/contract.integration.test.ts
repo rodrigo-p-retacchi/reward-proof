@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 
 import { config as loadDotenv } from "dotenv";
-import { MeshWallet, pubKeyAddress, serializeAddressObj, YaciProvider } from "@meshsdk/core";
+import { deserializeAddress, mConStr0, MeshWallet, mint, output, pubKeyAddress, resolveNativeScriptHash, serializeAddressObj, TxBuilder, YaciProvider } from "@meshsdk/core";
 import { describe, expect, it } from "vitest";
 
 import { attribute, type LpEvent } from "./attribution.js";
@@ -145,7 +145,7 @@ async function poll<T>(
       claimDeadline: (await chainTime(provider)) + 420_000,
       maxVetoes: 2,
     };
-    const createA = await contract.create(terms);
+    const createA = await contract.create({ ...terms, maxVetoes: 1 });
     await waitForTx(provider, await signAndSubmit(createA.built), address);
     const createB = await contract.create(terms);
     await waitForTx(provider, await signAndSubmit(createB.built), address);
@@ -163,6 +163,25 @@ async function poll<T>(
     const proposed = await fresh(createA.campaignId);
     expect(proposed.datum.phase.kind).toBe("proposed");
 
+    const strangerWords = MeshWallet.brew();
+    const stranger = new MeshWallet({
+      networkId: 0,
+      fetcher: provider,
+      submitter: provider,
+      key: { type: "mnemonic", words: Array.isArray(strangerWords) ? strangerWords : String(strangerWords).split(" ") },
+    });
+    await stranger.init();
+    const strangerAddress = await stranger.getChangeAddress();
+    await provider.addressTopup(strangerAddress, "10");
+    await provider.addressTopup(strangerAddress, "10000");
+    await poll(
+      () => provider.fetchAddressUTxOs(strangerAddress),
+      (utxos) => utxos.length >= 2,
+    );
+    const outsider = new CampaignContract({ ...common, wallet: stranger, settings: settings.ref, ttlMs: 10_000 });
+    await expect(signAndSubmit(await outsider.veto(proposed.utxo))).rejects.toThrow();
+    expect((await fresh(createA.campaignId)).datum.vetoes).toBe(0);
+
     const veto = await contract.veto(proposed.utxo);
     await waitForTx(provider, await signAndSubmit(veto), address);
     const vetoed = await fresh(createA.campaignId);
@@ -171,6 +190,43 @@ async function poll<T>(
 
     const publish2 = await contract.publishRoot(vetoed.utxo, root);
     await waitForTx(provider, await signAndSubmit(publish2.built), address);
+    const last = await fresh(createA.campaignId);
+    expect(last.datum.phase.kind).toBe("proposed");
+    await expect(contract.veto(last.utxo)).rejects.toThrow();
+    expect((await fresh(createA.campaignId)).datum.vetoes).toBe(1);
+
+    const policyScript = { type: "sig" as const, keyHash: deserializeAddress(address).pubKeyHash };
+    const tokenPolicy = resolveNativeScriptHash(policyScript);
+    const tokenName = "52455744";
+    const minted = await new TxBuilder({ network, provider }).build(
+      [mint.native({ script: policyScript, assets: { [tokenName]: 100n } })],
+      { payer: wallet },
+    );
+    await waitForTx(provider, await signAndSubmit(minted), address);
+    const tokenLeaves = [
+      { index: 0, pkh: holder(5), skh: none, amount: 60n },
+      { index: 1, pkh: holder(6), skh: none, amount: 40n },
+    ];
+    const tokenTree = treeFor(tokenLeaves);
+    const createC = await contract.create({ ...terms, budget: 100n, rewardPolicy: tokenPolicy, rewardName: tokenName });
+    await waitForTx(provider, await signAndSubmit(createC.built), address);
+    const publishC = await contract.publishRoot((await fresh(createC.campaignId)).utxo, {
+      root: tokenTree.root,
+      totalLeaves: 2,
+      totalAmount: 100n,
+    });
+    await waitForTx(provider, await signAndSubmit(publishC.built), address);
+
+    const smallLeaves = [{ index: 0, pkh: holder(7), skh: none, amount: 1_000_000n }];
+    const smallTree = treeFor(smallLeaves);
+    const createD = await contract.create({ ...terms, budget: 1_000_000n });
+    await waitForTx(provider, await signAndSubmit(createD.built), address);
+    const publishD = await contract.publishRoot((await fresh(createD.campaignId)).utxo, {
+      root: smallTree.root,
+      totalLeaves: 1,
+      totalAmount: 1_000_000n,
+    });
+    await waitForTx(provider, await signAndSubmit(publishD.built), address);
 
     const proposal = await settings.proposePaused(true);
     await waitForTx(provider, await signAndSubmit(proposal.built), address);
@@ -178,8 +234,25 @@ async function poll<T>(
     await waitForTx(provider, await signAndSubmit(await settings.apply()), address);
     expect((await settings.read()).paused).toBe(true);
 
-    const funded = await fresh(createB.campaignId);
-    await expect(contract.publishRoot(funded.utxo, root)).rejects.toThrow();
+    await expect(contract.create(terms)).rejects.toThrow();
+    expect((await fresh(createB.campaignId)).datum.phase.kind).toBe("funded");
+
+    const junk = await new TxBuilder({ network, provider }).build(
+      [
+        output({ address: contract.scripts.address, value: { lovelace: 2_000_000n } }),
+        output({
+          address: contract.scripts.address,
+          value: { lovelace: 2_000_000n },
+          datum: { type: "inline", data: mConStr0([createA.campaignId, 0]) },
+        }),
+      ],
+      { payer: wallet },
+    );
+    const junkHash = await signAndSubmit(junk);
+    await waitForTx(provider, junkHash, address);
+    const lovelaceOf = (utxo: { output: { amount: { unit: string; quantity: string }[] } }) =>
+      BigInt(utxo.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? "0");
+    const walletLovelace = async () => (await provider.fetchAddressUTxOs(address)).reduce((sum, u) => sum + lovelaceOf(u), 0n);
 
     const open = await fresh(createA.campaignId);
     if (open.datum.phase.kind !== "proposed") throw new Error("expected a proposed campaign");
@@ -205,8 +278,52 @@ async function poll<T>(
     const after = await fresh(createA.campaignId);
     await expect(contract.claim(after.utxo, leaves[0]!, tree.proofFor(0))).rejects.toThrow();
 
+    await waitUntil(provider, publishD.disputeEnd);
+    const tokenUnit = tokenPolicy + tokenName;
+    for (const index of [0, 1]) {
+      const current = await fresh(createC.campaignId);
+      const claim = await contract.claim(current.utxo, tokenLeaves[index]!, tokenTree.proofFor(index));
+      await waitForTx(provider, await signAndSubmit(claim), address);
+      const payee = serializeAddressObj(pubKeyAddress(tokenLeaves[index]!.pkh), 0);
+      const received = await poll(
+        () => provider.fetchAddressUTxOs(payee),
+        (utxos) => utxos.length > 0,
+      );
+      expect(received[0]!.output.amount.find((a) => a.unit === tokenUnit)?.quantity).toBe(tokenLeaves[index]!.amount.toString());
+    }
+    const drained = await fresh(createC.campaignId);
+    expect(drained.utxo.output.amount.some((a) => a.unit === tokenUnit)).toBe(false);
+
+    const smallClaim = await contract.claim((await fresh(createD.campaignId)).utxo, smallLeaves[0]!, smallTree.proofFor(0));
+    await waitForTx(provider, await signAndSubmit(smallClaim), address);
+    const smallPayee = serializeAddressObj(pubKeyAddress(smallLeaves[0]!.pkh), 0);
+    const smallPaid = await poll(
+      () => provider.fetchAddressUTxOs(smallPayee),
+      (utxos) => utxos.length > 0,
+    );
+    expect(BigInt(smallPaid[0]!.output.amount.find((a) => a.unit === "lovelace")!.quantity)).toBeGreaterThanOrEqual(1_000_000n);
+
     await waitUntil(provider, terms.claimDeadline + 2_000);
-    for (const id of [createA.campaignId, createB.campaignId]) {
+    await expect(signAndSubmit(await outsider.refund((await fresh(createA.campaignId)).utxo))).rejects.toThrow();
+    expect(await contract.fetchCampaign(createA.campaignId)).toBeDefined();
+
+    const leftA = await fresh(createA.campaignId);
+    expect(lovelaceOf(leftA.utxo)).toBe(terms.reserve + terms.budget - leaves[0]!.amount - leaves[2]!.amount);
+    const untouchedB = await fresh(createB.campaignId);
+    expect(lovelaceOf(untouchedB.utxo)).toBe(terms.reserve + terms.budget);
+    for (const [campaign, held] of [
+      [leftA, lovelaceOf(leftA.utxo)],
+      [untouchedB, terms.reserve + terms.budget],
+    ] as const) {
+      const before = await walletLovelace();
+      const refund = await contract.refund(campaign.utxo);
+      await waitForTx(provider, await signAndSubmit(refund), address);
+      const after = await poll(walletLovelace, (value) => value > before);
+      expect(after - before).toBeLessThanOrEqual(held);
+      expect(after - before).toBeGreaterThan(held - 2_000_000n);
+    }
+
+    for (const id of [createC.campaignId, createD.campaignId]) {
       const refund = await contract.refund((await fresh(id)).utxo);
       await waitForTx(provider, await signAndSubmit(refund), address);
       await poll(
@@ -214,5 +331,10 @@ async function poll<T>(
         (value) => value === undefined,
       );
     }
+    for (const id of [createA.campaignId, createB.campaignId]) {
+      expect(await contract.fetchCampaign(id)).toBeUndefined();
+    }
+    const stuck = await provider.fetchAddressUTxOs(contract.scripts.address);
+    expect(stuck.filter((u) => u.input.txHash === junkHash)).toHaveLength(2);
   }, 900_000);
 });

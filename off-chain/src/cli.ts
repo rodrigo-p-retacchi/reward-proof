@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 import { deserializeAddress, MeshWallet } from "@meshsdk/core";
 
@@ -27,6 +27,7 @@ import {
   waitForTx,
   waitUntil,
 } from "./node.js";
+import { submitOnce } from "./submit.js";
 import {
   isQuorumRegistered,
   quorumScript,
@@ -37,7 +38,7 @@ import {
 } from "./quorum.js";
 import { chainTime, launchSettings } from "./settings.js";
 
-// Runnable entry point for `just dev` / `npm start` and the Settings and gift
+// Runnable entry point for `just dev` / `npm start` and the Settings and campaign
 // card commands. It submits real transactions when the blueprint is bundled and
 // the required environment variables are present, and degrades to guidance
 // otherwise. The blueprint is bundled from ../blueprint/plutus.json before this
@@ -142,8 +143,7 @@ async function settingsInit(applyDelay: number): Promise<void> {
     applyDelay,
   });
   await built.sign();
-  await built.submit();
-  const { txHash } = built;
+  const txHash = await submitOnce(built, provider);
   await waitForTx(provider, txHash, address);
   saveDeployment(deployment);
 
@@ -170,8 +170,7 @@ async function setPaused(paused: boolean): Promise<void> {
   } else {
     const proposal = await settings.proposePaused(paused);
     await proposal.built.sign();
-    await proposal.built.submit();
-    const proposeTx = proposal.built.txHash;
+    const proposeTx = await submitOnce(proposal.built, provider);
     console.log(`Proposed pause_protocol = ${paused}.`);
     console.log(`  tx: ${proposeTx}`);
     await waitForTx(provider, proposeTx, address);
@@ -183,16 +182,16 @@ async function setPaused(paused: boolean): Promise<void> {
 
   const apply = await settings.apply();
   await apply.sign();
-  await apply.submit();
-  const applyTx = apply.txHash;
+  const applyTx = await submitOnce(apply, provider);
   await waitForTx(provider, applyTx, address);
   console.log(`Applied: pause_protocol = ${paused}.`);
   console.log(`  tx: ${applyTx}`);
 }
 
 const CAMPAIGN_FILE = "campaign.json";
-const RESERVE = 5_000_000n;
-const MIN_CLAIM_WINDOW_MS = 30_000;
+const RESERVE = 12_000_000n;
+const DEVNET_CLAIM_WINDOW_MS = 30_000;
+const CLAIM_WINDOW_MS = 3_600_000;
 
 function savedCampaignId(): string {
   if (!existsSync(CAMPAIGN_FILE)) {
@@ -221,7 +220,7 @@ async function submit(
   address: string,
 ): Promise<string> {
   await built.sign();
-  await built.submit();
+  await submitOnce(built, provider);
   await waitForTx(provider, built.txHash, address);
   return built.txHash;
 }
@@ -265,7 +264,8 @@ async function quorumInit(thresholdArg: string | undefined): Promise<void> {
     let words = (process.env[name] ?? "").trim();
     if (!words) {
       words = (MeshWallet.brew() as string[]).join(" ");
-      appendFileSync(".env", `\n${name}=${words}\n`);
+      appendFileSync(".env", `\n${name}=${words}\n`, { mode: 0o600 });
+      chmodSync(".env", 0o600);
       process.env[name] = words;
     }
   }
@@ -382,15 +382,14 @@ async function create(args: string[]): Promise<void> {
   const operator =
     mode === "quorum" ? quorumScript(readQuorumTerms(), await resolveNetwork(requireEnv(), provider)).credential : undefined;
   const address = await wallet.getChangeAddress();
-  if (await topupOnDevnet(provider, address, "10000")) {
-    console.log(`Funded ${address.slice(0, 20)}… from the devnet faucet.`);
-  }
+  const devnet = await topupOnDevnet(provider, address, "10000");
+  if (devnet) console.log(`Funded ${address.slice(0, 20)}… from the devnet faucet.`);
   const now = await chainTime(provider);
   const { built, campaignId } = await contract.create({
     budget: BigInt(budget!),
     reserve: RESERVE,
     disputeWindow: Number(disputeSec) * 1000,
-    minClaimWindow: MIN_CLAIM_WINDOW_MS,
+    minClaimWindow: devnet ? DEVNET_CLAIM_WINDOW_MS : CLAIM_WINDOW_MS,
     claimDeadline: now + Number(durationSec) * 1000,
     maxVetoes: Number(maxVetoes ?? "2"),
     operator,
@@ -439,21 +438,22 @@ async function veto(): Promise<void> {
 }
 
 async function claim(index: string, path: string): Promise<void> {
-  const { contract, provider, wallet, utxo, datum } = await loadCampaign();
+  const { contract, provider, wallet, datum } = await loadCampaign();
   const leaves = readLeaves(path);
   const leaf = leaves[Number(index)];
   if (leaf === undefined) throw new Error(`No leaf ${index} in ${path}`);
   const proof = treeFor(leaves).proofFor(leaf.index);
   await waitUntil(provider, contract.claimFrom(datum, await chainTime(provider)));
-  const built = await contract.claim(utxo, leaf, proof);
+  const current = await loadCampaign();
+  const built = await contract.claim(current.utxo, leaf, proof);
   const txHash = await submit(built, provider, await wallet.getChangeAddress());
   console.log(`Claimed ${leaf.amount} for ${leaf.pkh}. tx: ${txHash}`);
 }
 
 async function refund(): Promise<void> {
-  const { contract, provider, wallet, utxo, datum } = await loadCampaign();
+  const { contract, provider, wallet, datum } = await loadCampaign();
   await waitUntil(provider, datum.claimDeadline + 1000);
-  const built = await contract.refund(utxo);
+  const built = await contract.refund((await loadCampaign()).utxo);
   const txHash = await submit(built, provider, await wallet.getChangeAddress());
   console.log(`Campaign refunded. tx: ${txHash}`);
 }

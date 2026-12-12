@@ -4,6 +4,7 @@ import { attribute, treeFor, type CampaignDatum } from "reward-proof-off-chain";
 import {
   attributedLeaves,
   leafOf,
+  operatorView,
   recomputeRoot,
   resolveAttribution,
   toCampaign,
@@ -90,6 +91,16 @@ describe("recomputeRoot", () => {
     expect(recomputeRoot(manifest, proposed(treeFor(leaves).root, total + 1n)).matches).toBe(false);
   });
 
+  it("fails when the true root is published with another leaf count", () => {
+    const right = treeFor(leaves).root;
+    for (const totalLeaves of [1, leaves.length + 1, 1025]) {
+      const result = recomputeRoot(manifest, datum({ kind: "proposed", root: right, totalLeaves, totalAmount: total, disputeEnd: 1_000_000 }));
+      expect(result.recomputed).toBe(result.published);
+      expect(result.matches).toBe(false);
+      expect(result.publishedLeaves).toBe(totalLeaves);
+    }
+  });
+
   it("needs a published root", () => {
     expect(() => recomputeRoot(manifest, datum({ kind: "funded" }))).toThrow("No root");
   });
@@ -122,5 +133,34 @@ describe("resolveAttribution", () => {
     const resolved = await resolveAttribution(bare, fetcher as never);
     expect(resolved.events).toEqual([]);
     expect(calls[0]).toContain(`assets/${manifest.lpUnit}/history`);
+  });
+});
+
+describe("operatorView", () => {
+  const signers = ["aa".repeat(28), "bb".repeat(28), "cc".repeat(28)];
+
+  it("shows the quorum terms only when they rebuild the operator script hash", async () => {
+    const { quorumScript } = await import("reward-proof-off-chain");
+    const hash = quorumScript({ signers, threshold: 2 }, "preprod").scriptHash;
+    expect(operatorView({ kind: "script", hash }, { signers, threshold: 2 })).toEqual({ kind: "script", hash, threshold: 2, signers: 3 });
+    expect(operatorView({ kind: "script", hash }, { signers, threshold: 3 })).toEqual({ kind: "script", hash, threshold: null, signers: null });
+    expect(operatorView({ kind: "script", hash: "ff".repeat(28) }, { signers, threshold: 2 }).threshold).toBeNull();
+    expect(operatorView({ kind: "script", hash }, undefined).threshold).toBeNull();
+  });
+
+  it("never shows quorum terms for a key operator", () => {
+    expect(operatorView({ kind: "key", hash: "aa".repeat(28) }, { signers, threshold: 2 })).toEqual({
+      kind: "key",
+      hash: "aa".repeat(28),
+      threshold: null,
+      signers: null,
+    });
+  });
+
+  it("matches the quorum deployed on preprod", async () => {
+    const { readFileSync } = await import("node:fs");
+    const deployment = JSON.parse(readFileSync(new URL("../../deployments/preprod.json", import.meta.url), "utf8"));
+    const { quorumScript } = await import("reward-proof-off-chain");
+    expect(quorumScript(deployment.quorum, "preprod").scriptHash).toBe("1913bfc74815fc6940f864173171f3acbac268789af01284492bf03d");
   });
 });

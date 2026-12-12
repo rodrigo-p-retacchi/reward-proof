@@ -12,7 +12,7 @@ claim deadline, the sponsor takes back what is left.
 | Sponsor | Creates and funds the campaign, vetoes roots, takes the refund. |
 | Operator | Publishes the Merkle root. It is one key or a quorum script. |
 | User | Receives a reward. Anyone can submit the claim on their behalf. |
-| Admin | Can pause campaign creation and root publication through Settings. |
+| Admin | Can pause the creation of new campaigns through Settings. |
 
 Sponsor and operator are credentials: a key signs, a script runs as a
 withdrawal.
@@ -67,7 +67,7 @@ length is the tree depth for `total_leaves`.
 
 | Action | Signed by | Time | Effect |
 |---|---|---|---|
-| Create | Sponsor | `claim_deadline >= upper + dispute_window + min_claim_window` | Spends the seed, mints the NFT, locks the budget |
+| Create | Sponsor | `claim_deadline >= upper + 2 * (max_vetoes + 1) * dispute_window + min_claim_window` | Spends the seed, mints the NFT, locks the budget |
 | PublishRoot | Operator | `dispute_end >= upper + dispute_window` and `dispute_end + min_claim_window <= claim_deadline` | `Funded` or `Vetoed` to `Proposed` |
 | Veto | Sponsor | `upper <= dispute_end` | `Proposed` to `Vetoed` |
 | Claim | Nobody required | `lower >= dispute_end` and `upper <= claim_deadline` | Sets the bit, pays the leaf address |
@@ -115,8 +115,18 @@ parameters: the list of signer key hashes and a threshold.
 5. No claim happens before the dispute window ends.
 6. The sponsor vetoes only inside the window, at most `max_vetoes` times.
 7. A published root always leaves at least `min_claim_window` to claim.
-8. The pause blocks Create and PublishRoot, never Claim or Refund.
+8. The pause blocks Create only. It never blocks PublishRoot, Veto, Claim or
+   Refund, so a pause cannot freeze one side of a live campaign.
 9. With a quorum operator, a root needs the approval of `threshold` distinct signers.
+10. A sponsor cannot run out the clock with late vetoes. Create reserves two
+    dispute windows for each of the `max_vetoes + 1` roots: one for the
+    operator to publish and one for the sponsor to check. If the operator
+    publishes each root within one dispute window after the campaign is
+    created or vetoed, the last root still leaves `min_claim_window` before
+    `claim_deadline`, even when the sponsor vetoes at the last moment of
+    every window.
+11. The campaign address has no stake credential, so nobody earns staking
+    rewards on the budget.
 
 ## Trust and limits
 
@@ -126,6 +136,49 @@ parameters: the list of signer key hashes and a threshold.
 - A claim pays at most the budget above `reserve`.
 - One campaign UTxO allows one claim per block.
 - `total_leaves` is limited to 16384.
+- The bitmap grows with `total_leaves`, and so does the minimum ADA of the
+  campaign output: about 2 ADA for a few leaves, 2.6 ADA for 1000, 4.8 ADA
+  for 5000 and 11.1 ADA for 16384. In an ADA campaign the reserve must cover
+  it. The off-chain code refuses to publish a root when the reserve is too
+  small. If it did, claims would fail, and the sponsor would still get the
+  funds back with the refund after the deadline.
+- A small ADA reward is raised to the minimum ADA of the payout output (about
+  1.5 ADA with a receipt). The campaign releases only the leaf amount; the
+  wallet that submits the claim pays the difference.
+- The chain checks the proof against `total_leaves`, not the count of the
+  real tree. A true root published with a wrong `total_leaves` blocks the
+  claims. The root check in the frontend compares the leaf count too, so the
+  sponsor sees a mismatch and vetoes.
+- Invariant 10 counts time from the upper bound of each publish transaction.
+  The off-chain code keeps that bound within half a dispute window and
+  refuses windows shorter than the transaction validity.
+- When a campaign does not name an operator, the off-chain code makes the
+  sponsor the operator. Name a quorum or another party for a campaign where
+  the sponsor must not publish.
+- ADA or tokens sent to the campaign address without the campaign NFT are
+  locked forever. They do not affect the campaign.
+- Attribution counts LP mints and burns of each holder. It ignores transfers
+  between holders, so a holder who receives LP from someone else and burns it
+  can lower their own share. The split is reproducible from the chain, and
+  the sponsor can veto a root that looks gamed. Counting transfers is a next
+  step.
+- A reward leaf holds a key stake credential or none. An address with a
+  script stake credential cannot be a reward holder.
+- The receipt is optional. A claim built by another tool can pay the leaf
+  without a receipt, and it is still valid.
+- The quorum credential is registered with the legacy registration
+  certificate, which needs no script witness, so the publish handler does not
+  run then. The publish handler refuses de-registration, so the 2 ADA
+  registration deposit stays locked. This is a choice: a quorum that could
+  de-register could be replaced under a live campaign.
+- Validity bounds follow the ledger: the upper bound is exclusive. A
+  transaction built close to a deadline must end its validity before it.
+- CIP-30 wallets report network 0 for every test network. The frontend checks
+  that the wallet is on a test network. A wallet on preview will fail when it
+  builds the transaction, with a provider error.
+- Amounts are integers of any size on chain. The off-chain client refuses
+  datum integers above the safe JavaScript range for times and counts; the
+  reward amounts are bigint and have no limit.
 
 ## Implementation
 

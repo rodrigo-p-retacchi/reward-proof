@@ -36,7 +36,9 @@ export type Overview = {
   attribution: { lpUnit: string; events: number; fromSlot: number; toSlot: number } | null;
 };
 
-export type ClaimCheck = { label: string; passed: boolean };
+export type RootCheck = { published: string; recomputed: string; matches: boolean; leaves?: number; publishedLeaves?: number };
+
+export type ClaimCheck = { label: string; passed: boolean; optional?: boolean };
 
 export type ClaimEvidence = {
   txHash: string;
@@ -63,7 +65,7 @@ export interface CampaignClient {
   getOverview(): Promise<Overview>;
   verifyClaim(txHash: string): Promise<ClaimEvidence>;
   getMyReward(): Promise<Reward>;
-  verifyRoot(): Promise<{ published: string; recomputed: string; matches: boolean }>;
+  verifyRoot(): Promise<RootCheck>;
   claim(): Promise<string>;
   veto(): Promise<string>;
   refund(): Promise<string>;
@@ -72,9 +74,9 @@ export interface CampaignClient {
 export const BLOCKFROST_BASE_PATH = "/blockfrost";
 
 export function explorerAddressUrl(address: string): string {
-  return `https://preprod.cardanoscan.io/address/${address}`;
+  return `https://preprod.cardanoscan.io/address/${encodeURIComponent(address)}`;
 }
 
 export function explorerTxUrl(txHash: string): string {
-  return `https://preprod.cardanoscan.io/transaction/${txHash}`;
+  return `https://preprod.cardanoscan.io/transaction/${encodeURIComponent(txHash)}`;
 }

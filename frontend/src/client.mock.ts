@@ -1,4 +1,4 @@
-import type { Campaign, CampaignClient, ClaimEvidence, Overview, Reward, RewardRow } from "./client.js";
+import type { Campaign, CampaignClient, ClaimEvidence, Overview, Reward, RewardRow, RootCheck } from "./client.js";
 import { canClaim, canRefund, canVeto, type Availability } from "./rules.js";
 
 type RewardEntry = { index: number; amount: bigint; claimed: boolean };
@@ -80,7 +80,7 @@ export class MockCampaignClient implements CampaignClient {
     return entry ? { ...entry } : null;
   }
 
-  async verifyRoot(): Promise<{ published: string; recomputed: string; matches: boolean }> {
+  async verifyRoot(): Promise<RootCheck> {
     await this.delay();
     const published = this.campaign.root;
     if (published === null) throw new Error("No root has been published for this campaign.");

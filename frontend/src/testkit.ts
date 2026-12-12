@@ -30,7 +30,7 @@ export type Shape = {
   vetoes: number;
   settled: boolean;
   unit: string;
-  rows: "normal" | "none" | "huge" | "many";
+  rows: "normal" | "none" | "huge" | "many" | "same-key";
 };
 
 export const SHAPES: Shape[] = [
@@ -41,6 +41,7 @@ export const SHAPES: Shape[] = [
   { vetoes: 0, settled: false, unit: "lovelace", rows: "none" },
   { vetoes: 0, settled: false, unit: "lovelace", rows: "huge" },
   { vetoes: 0, settled: false, unit: "lovelace", rows: "many" },
+  { vetoes: 0, settled: false, unit: "lovelace", rows: "same-key" },
 ];
 
 export const STRANGER = addressOf({ pkh: "aa".repeat(28), skh: "00".repeat(28) }, 0);
@@ -59,6 +60,7 @@ export type World = {
   clock: { now: number };
   host: HTMLElement;
   rows: ReturnType<typeof sampleRows>;
+  address: string | null;
   initialBudget: bigint;
   mount: (walletId?: string) => Dashboard;
   stop: () => void;
@@ -67,6 +69,13 @@ export type World = {
 function rowsFor(shape: Shape): ReturnType<typeof sampleRows> {
   const base = sampleRows();
   if (shape.rows === "none") return [];
+  if (shape.rows === "same-key") {
+    return base.map((row) => {
+      if (row.index !== SAMPLE_HOLDER) return row;
+      const skh = "58".repeat(28);
+      return { ...row, skh, address: addressOf({ pkh: row.pkh, skh }, 0) };
+    });
+  }
   if (shape.rows === "huge") return base.map((row, i) => ({ ...row, amount: (1n << 127n) + BigInt(i) }));
   if (shape.rows === "many") {
     return Array.from({ length: 200 }, (_, i) => {
@@ -146,6 +155,7 @@ export function buildWorld(phase: PhaseName, role: Role, shape: Shape, time: num
     clock,
     host,
     rows: claimedRows,
+    address: role === "disconnected" ? null : address,
     initialBudget: campaign.balance,
     mount: (walletId) => {
       host.replaceChildren();

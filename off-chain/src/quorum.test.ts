@@ -37,7 +37,14 @@ describe("quorumParts", () => {
   const approval = (approvers: string[]): QuorumApproval => ({ quorum, approvers });
 
   it("builds the withdrawal and one required signer per approver", () => {
-    expect(quorumParts(operator, approval([a, c]))).toHaveLength(3);
+    const parts = quorumParts(operator, approval([a, c])) as unknown as Record<string, any>[];
+    expect(parts).toHaveLength(3);
+    expect(parts[0]).toMatchObject({ kind: "withdrawal", witness: { type: "plutus", script: { scriptHash: quorum.scriptHash } } });
+    expect(BigInt(parts[0]!.amount)).toBe(0n);
+    expect(parts.slice(1).map((part) => [part.kind, part.credential.type, part.credential.value])).toEqual([
+      ["guard", "KEY", a],
+      ["guard", "KEY", c],
+    ]);
   });
 
   it("refuses too few approvers", () => {

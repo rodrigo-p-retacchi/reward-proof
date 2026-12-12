@@ -77,23 +77,25 @@ describe("dashboard matrix: what the screen shows", () => {
   });
 
   it.each(scenarios)("offers exactly the actions the rules allow: $name", async (scenario) => {
-    const { host, probe, rows } = await open(scenario);
+    const { host, probe, rows, address } = await open(scenario);
     const campaign = probe.campaign();
     const now = scenario.time;
     const claim = button(host, "Claim reward");
     const veto = button(host, "Veto the root");
     const refund = button(host, "Refund the remaining budget");
-    const holder = scenario.role === "holder" || scenario.role === "sponsor-holder" || scenario.role === "other-holder";
-    const row = scenario.role === "other-holder" ? rows[0] : rows[3];
-    const hasReward = holder && row !== undefined;
+    const row = address === null ? undefined : rows.find((item) => item.address === address);
+    const hasReward = row !== undefined;
     const sponsor = scenario.role === "sponsor-holder" || scenario.role === "sponsor-only";
 
     if (!hasReward) {
       expect(claim === undefined || !visible(claim)).toBe(true);
-    } else if (claim && visible(claim)) {
-      const expected = canClaim(campaign, now).allowed && !row!.claimed;
-      expect(claim.disabled).toBe(!expected);
+    } else {
+      expect(claim !== undefined && visible(claim)).toBe(true);
+      const expected = canClaim(campaign, now).allowed && !row.claimed;
+      expect(claim!.disabled).toBe(!expected);
     }
+    const tagged = [...host.querySelectorAll(".you")].length;
+    expect(tagged).toBe(hasReward ? rows.filter((item) => item.address === address).length : 0);
     expect(visible(veto!)).toBe(sponsor);
     expect(visible(refund!)).toBe(sponsor);
     if (sponsor) {
@@ -117,12 +119,10 @@ describe("dashboard matrix: what the screen shows", () => {
     expect(probe.calls.claim ?? 0).toBeLessThanOrEqual(1);
     expect(probe.calls.veto ?? 0).toBeLessThanOrEqual(1);
     expect(probe.calls.refund ?? 0).toBeLessThanOrEqual(1);
-    const after = probe.campaign();
     const live = await probe.client.getCampaign();
     expect(live.balance >= 0n).toBe(true);
     expect(live.balance <= initialBudget).toBe(true);
     expect(live.vetoes).toBeLessThanOrEqual(live.maxVetoes);
-    expect(after.maxVetoes).toBe(2);
     expect(host.textContent).not.toMatch(BAD_TEXT);
   });
 });

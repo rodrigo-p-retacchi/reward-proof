@@ -10,13 +10,18 @@ type TxAmount = { unit: string; quantity: string };
 type TxIo = { address: string; amount: TxAmount[] };
 type TxUtxos = { inputs: TxIo[]; outputs: TxIo[] };
 
-function identityOf(address: string): { pkh: string; skh: string } | null {
+export function identityOf(address: string): { pkh: string; skh: string } | null {
+  let parts: ReturnType<typeof deserializeAddress>;
   try {
-    const { pubKeyHash, stakeCredentialHash } = deserializeAddress(address);
-    return pubKeyHash ? { pkh: pubKeyHash, skh: stakeCredentialHash || NO_STAKE } : null;
+    parts = deserializeAddress(address);
   } catch {
     return null;
   }
+  if (!parts.pubKeyHash) return null;
+  if (parts.stakeScriptCredentialHash) {
+    throw new Error(`${address} has a script stake credential; a reward leaf can only hold a key stake credential`);
+  }
+  return { pkh: parts.pubKeyHash, skh: parts.stakeCredentialHash || NO_STAKE };
 }
 
 function netByHolder(utxos: TxUtxos, unit: string): Map<string, Holder> {

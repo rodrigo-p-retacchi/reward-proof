@@ -55,3 +55,14 @@ describe("fetchLpEvents", () => {
     await expect(fetchLpEvents(fakeFetcher(history, bad), UNIT)).rejects.toThrow(/unsupported/);
   });
 });
+
+describe("identityOf", () => {
+  it("refuses a holder whose stake credential is a script", async () => {
+    const { pubKeyAddress, serializeAddressObj } = await import("@meshsdk/core");
+    const { identityOf } = await import("./chain-attribution.js");
+    const keyStake = serializeAddressObj(pubKeyAddress("10".repeat(28), "57".repeat(28)), 0);
+    const scriptStake = serializeAddressObj(pubKeyAddress("10".repeat(28), "57".repeat(28), true), 0);
+    expect(identityOf(keyStake)).toEqual({ pkh: "10".repeat(28), skh: "57".repeat(28) });
+    expect(() => identityOf(scriptStake)).toThrow("script stake credential");
+  });
+});

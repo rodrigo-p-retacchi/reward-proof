@@ -10,6 +10,7 @@ use helpers.{
   mock_input, mock_output_reference, test_settings_policy,
   test_settings_token_name, with_settings,
 }
+use reward_proof/bitmap
 use reward_proof/campaign
 use reward_proof/merkle.{no_stake}
 use reward_proof/types.{
@@ -163,14 +164,7 @@ fn campaign_input(value: Assets, datum: CampaignDatum) -> Input {
 }
 
 fn run(datum: CampaignDatum, redeemer: SpendRedeemer, tx: Transaction) -> Bool {
-  campaign.spend(
-    test_settings_policy,
-    test_settings_token_name,
-    Some(datum),
-    redeemer,
-    own_ref(),
-    tx,
-  )
+  campaign.spend(Some(datum), redeemer, own_ref(), tx)
 }
 
 fn payment(pkh: ByteArray, skh: ByteArray, value: Assets) -> Output {
@@ -589,13 +583,20 @@ test publish_rejects_prefilled_bitmap() fail {
   run(funded(), publish_with(budget), tx)
 }
 
-test publish_rejects_while_paused() fail {
+test publish_works_while_paused() {
   let tx = publish_tx(funded(), published(funded(), 6_000), operator_key, 5_000)
     |> with_settings(True)
   run(funded(), publish_with(budget), tx)
 }
 
-test publish_rejects_without_settings() fail {
+test publish_after_veto_works_while_paused() {
+  let vetoed = CampaignDatum { ..funded(), phase: Vetoed, vetoes: 1 }
+  let tx = publish_tx(vetoed, published(vetoed, 6_000), operator_key, 5_000)
+    |> with_settings(True)
+  run(vetoed, publish_with(budget), tx)
+}
+
+test publish_needs_no_settings() {
   let tx = Transaction {
     ..publish_tx(funded(), published(funded(), 6_000), operator_key, 5_000),
     reference_inputs: [],
@@ -603,18 +604,31 @@ test publish_rejects_without_settings() fail {
   run(funded(), publish_with(budget), tx)
 }
 
-test publish_rejects_fake_settings() fail {
-  let tx = publish_tx(funded(), published(funded(), 6_000), operator_key, 5_000)
+test create_rejects_without_settings() fail {
+  create(Transaction { ..good_create_tx(), reference_inputs: [] })
+}
+
+test create_rejects_fake_settings() fail {
+  let tx = good_create_tx()
   expect [settings] = tx.reference_inputs
   let fake = Input {
     ..settings,
     output: Output { ..settings.output, value: from_lovelace(2_000_000) },
   }
-  run(
-    funded(),
-    publish_with(budget),
-    Transaction { ..tx, reference_inputs: [fake] },
-  )
+  create(Transaction { ..tx, reference_inputs: [fake] })
+}
+
+test create_rejects_a_stake_credential() fail {
+  let tx = good_create_tx()
+  expect [output] = tx.outputs
+  let staked = Output {
+    ..output,
+    address: Address {
+      ..output.address,
+      stake_credential: Some(Inline(VerificationKey(sponsor_key))),
+    },
+  }
+  create(Transaction { ..tx, outputs: [staked] })
 }
 
 fn vetoed_from(datum: CampaignDatum) -> CampaignDatum {
@@ -804,6 +818,50 @@ test create_rejects_deadline_too_close() fail {
   create_with_datum(CampaignDatum { ..funded(), claim_deadline: 3_999 })
 }
 
+test create_rejects_room_for_one_round_with_vetoes_left() fail {
+  create_with_datum(
+    CampaignDatum { ..funded(), max_vetoes: 1, claim_deadline: 4_000 },
+  )
+}
+
+test create_rejects_one_unit_below_every_round() fail {
+  create_with_datum(CampaignDatum { ..funded(), claim_deadline: 8_999 })
+}
+
+test create_succeeds_with_room_for_every_round() {
+  create_with_datum(CampaignDatum { ..funded(), claim_deadline: 9_000 })
+}
+
+test create_reserves_room_without_vetoes() {
+  and {
+    create_with_datum(
+      CampaignDatum { ..funded(), max_vetoes: 0, claim_deadline: 5_000 },
+    ),
+    !create_with_datum(
+      CampaignDatum { ..funded(), max_vetoes: 0, claim_deadline: 4_999 },
+    ),
+  }
+}
+
+test late_vetoes_cannot_run_out_the_clock() {
+  let created = CampaignDatum { ..funded(), claim_deadline: 9_000 }
+  let first = published(created, 3_000)
+  let after_first = vetoed_from(first)
+  let second = published(after_first, 5_000)
+  let after_second = vetoed_from(second)
+  let third = published(after_second, 7_000)
+  and {
+    create_with_datum(created),
+    publish_at(created, operator_key, 2_000, 3_000),
+    veto_with(first, sponsor_key, 3_000),
+    publish_at(after_first, operator_key, 4_000, 5_000),
+    veto_with(second, sponsor_key, 5_000),
+    publish_at(after_second, operator_key, 6_000, 7_000),
+    !veto_with(third, sponsor_key, 7_000),
+    7_000 + created.min_claim_window <= created.claim_deadline,
+  }
+}
+
 test create_rejects_without_sponsor() fail {
   create(Transaction { ..good_create_tx(), extra_signatories: [] })
 }
@@ -869,4 +927,174 @@ test claim_rejects_leaf_beyond_declared_total() fail {
     ],
   }
   run(datum, redeemer, tx)
+}
+
+test claim_rejects_second_claim_of_leaf_one() fail {
+  let before = CampaignDatum { ..proposed(), claimed: #"40" }
+  let next = campaign_output(
+    campaign_value(reserve + budget - amount),
+    CampaignDatum { ..proposed(), claimed: #"80" },
+  )
+  let tx = Transaction {
+    ..claim_tx(next, payment(user(1), no_stake, from_lovelace(amount))),
+    inputs: [campaign_input(campaign_value(reserve + budget), before)],
+  }
+  run(before, claim(1), tx)
+}
+
+test create_rejects_zero_dispute_window() fail {
+  create_with_datum(CampaignDatum { ..funded(), dispute_window: 0 })
+}
+
+test create_rejects_zero_claim_window() fail {
+  create_with_datum(CampaignDatum { ..funded(), min_claim_window: 0 })
+}
+
+test create_rejects_zero_reserve() fail {
+  create_with_datum(CampaignDatum { ..funded(), reserve: 0 })
+}
+
+test create_rejects_negative_veto_limit() fail {
+  create_with_datum(CampaignDatum { ..funded(), max_vetoes: -1 })
+}
+
+test create_rejects_used_vetoes() fail {
+  create_with_datum(CampaignDatum { ..funded(), vetoes: 1 })
+}
+
+test create_rejects_prefilled_bitmap() fail {
+  create_with_datum(CampaignDatum { ..funded(), claimed: #"00" })
+}
+
+test create_rejects_its_own_policy_as_reward() fail {
+  create(
+    create_tx(
+      campaign_value(reserve) |> add(script_hash, "reward", budget),
+      CampaignDatum {
+        ..funded(),
+        reward_policy: script_hash,
+        reward_name: "reward",
+      },
+      from_asset(script_hash, name(), 1),
+      [mock_input(seed())],
+    ),
+  )
+}
+
+const quorum_hash = #"abababababababababababababababababababababababababababab"
+
+fn script_operated() -> CampaignDatum {
+  CampaignDatum { ..funded(), operator: Script(quorum_hash) }
+}
+
+test publish_succeeds_for_a_script_operator_with_its_withdrawal() {
+  let before = script_operated()
+  let tx = Transaction {
+    ..publish_tx(before, published(before, 6_000), attacker_key, 5_000),
+    withdrawals: [Pair(Script(quorum_hash), 0)],
+  }
+  run(before, publish_with(budget), tx)
+}
+
+test publish_rejects_a_script_operator_without_its_withdrawal() fail {
+  let before = script_operated()
+  run(
+    before,
+    publish_with(budget),
+    publish_tx(before, published(before, 6_000), attacker_key, 5_000),
+  )
+}
+
+test publish_rejects_a_withdrawal_from_another_script() fail {
+  let before = script_operated()
+  let tx = Transaction {
+    ..publish_tx(before, published(before, 6_000), attacker_key, 5_000),
+    withdrawals: [Pair(Script(junk_policy), 0)],
+  }
+  run(before, publish_with(budget), tx)
+}
+
+test publish_rejects_zero_leaves() fail {
+  let next = CampaignDatum {
+    ..funded(),
+    phase: Proposed {
+      root: root(),
+      total_leaves: 0,
+      total_amount: budget,
+      dispute_end: 6_000,
+    },
+    claimed: #"",
+  }
+  run(
+    funded(),
+    PublishRoot {
+      root: root(),
+      total_leaves: 0,
+      total_amount: budget,
+      out_ix: 0,
+    },
+    publish_tx(funded(), next, operator_key, 5_000),
+  )
+}
+
+test publish_rejects_more_than_the_leaf_limit() fail {
+  let next = CampaignDatum {
+    ..funded(),
+    phase: Proposed {
+      root: root(),
+      total_leaves: 16385,
+      total_amount: budget,
+      dispute_end: 6_000,
+    },
+    claimed: bitmap.empty(16385),
+  }
+  run(
+    funded(),
+    PublishRoot {
+      root: root(),
+      total_leaves: 16385,
+      total_amount: budget,
+      out_ix: 0,
+    },
+    publish_tx(funded(), next, operator_key, 5_000),
+  )
+}
+
+test publish_rejects_a_short_root() fail {
+  let next = CampaignDatum {
+    ..funded(),
+    phase: Proposed {
+      root: #"abcd",
+      total_leaves: 5,
+      total_amount: budget,
+      dispute_end: 6_000,
+    },
+    claimed: #"00",
+  }
+  run(
+    funded(),
+    PublishRoot {
+      root: #"abcd",
+      total_leaves: 5,
+      total_amount: budget,
+      out_ix: 0,
+    },
+    publish_tx(funded(), next, operator_key, 5_000),
+  )
+}
+
+test veto_rejects_a_funded_campaign() fail {
+  veto_with(funded(), sponsor_key, 5_000)
+}
+
+test refund_succeeds_from_a_vetoed_campaign() {
+  let vetoed = CampaignDatum { ..funded(), phase: Vetoed, vetoes: 1 }
+  let tx = Transaction {
+    ..placeholder,
+    inputs: [campaign_input(campaign_value(reserve + budget), vetoed)],
+    mint: from_asset(script_hash, name(), -1),
+    validity_range: interval.between(deadline + 1, deadline + 500),
+    extra_signatories: [sponsor_key],
+  }
+  run(vetoed, Refund, tx)
 }

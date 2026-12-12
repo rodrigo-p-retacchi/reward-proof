@@ -13,6 +13,7 @@ stateDiagram-v2
     Proposed --> Proposed: holder claims after the window
     Funded --> [*]: sponsor refunds after the deadline
     Proposed --> [*]: sponsor refunds what is left after the deadline
+    Vetoed --> [*]: sponsor refunds after the deadline
 ```
 
 The operator can be one key or a quorum, for example 2 of 3 signers. A quorum needs the approval of enough signers to publish each root.
@@ -50,7 +51,7 @@ The split is 600 LP for wallet A and 300 LP for wallet B, so wallet A gets 66.66
 
 The sponsor can take back the unclaimed budget and the 5 ADA reserve after the claim deadline (2026-12-18 21:14 UTC).
 
-A second campaign shows the claim receipt. The frontend points to it.
+A second campaign shows the claim receipt.
 
 | Step | Transaction |
 |---|---|
@@ -69,7 +70,7 @@ A third campaign had both claims made with the receipt, one from the browser and
 | Claim 66.666666 ADA from the browser, with a receipt | [`983b9b7f…`](https://preprod.cardanoscan.io/transaction/983b9b7fcc25278c7b5729d0cd45b68baf9d3bf057407898b7c4d51d0c914637) |
 | Claim 33.333333 ADA from the CLI, with a receipt | [`4ef40b5b…`](https://preprod.cardanoscan.io/transaction/4ef40b5b8803f2be4d560423ea18dad0a3e844e714d809ebb7eb7429642638c8) |
 
-The current campaign has a 2 of 3 quorum as its operator. The root needs the approval of two of the three signers.
+The current campaign has a 2 of 3 quorum as its operator. The root needs the approval of two of the three signers. The frontend points to this campaign (`df996385…`).
 
 | Step | Transaction |
 |---|---|
@@ -82,7 +83,7 @@ The current campaign has a 2 of 3 quorum as its operator. The root needs the app
 ```
 reward-proof/
 ├── Justfile                    # Task orchestration
-├── on-chain/                   # Aiken: campaign validator (mint + spend)
+├── on-chain/                   # Aiken: campaign (mint + spend), receipt policy, quorum stake script
 ├── off-chain/                  # MeshJS: transaction builders, Merkle tree, attribution, CLI
 ├── frontend/                   # Vite + TypeScript: claim, veto and refund in the browser
 ├── devnet/                     # Yaci DevKit: local chain for the end-to-end test
@@ -129,9 +130,28 @@ just veto                              # sponsor only, inside the dispute window
 just claim <index> leaves.json
 just refund                            # sponsor only, after the deadline
 just show
-just pause                             # block create and publish; claims still work
+just pause                             # block new campaigns; live campaigns keep working
 just unpause
 ```
+
+## Requirements and where they are
+
+| Requirement | Where |
+|---|---|
+| Merkle root, dispute window with a sponsor veto, claims with an on-chain proof | `on-chain/validators/campaign.ak`, `on-chain/lib/reward_proof/`, `spec/reward-proof.md` |
+| Validator tests, one per rule and per attack | `on-chain/lib/reward_proof/*.test.ak` and the table "Attacks and the rule that stops each" below |
+| Only the sponsor can veto or refund | Aiken tests `veto_rejects_non_sponsor` and `refund_rejects_non_sponsor`. The devnet test sends a veto and a refund built by another wallet and expects both to be rejected. |
+| Transaction building and submission | `off-chain/src/campaign.ts`, `off-chain/src/cli.ts` |
+| Retry only after checking the hash | `off-chain/src/submit.ts`. The CLI and the browser look the hash up before they send again. |
+| End-to-end test on a local devnet | `off-chain/src/contract.integration.test.ts` and `devnet/` |
+| Deployed on preprod, with addresses, policy ids and transactions | "Live on preprod" in this README and `deployments/preprod.json` |
+| Web app with one command | `just frontend`, code in `frontend/` |
+| Provider chosen from `.env` | `off-chain/src/node.ts` picks a devnet, then Blockfrost, then Demeter. Blockfrost and Demeter need a key |
+| Blockfrost key never in the browser bundle | The dev server adds it through `/blockfrost` (`frontend/vite.config.ts`). `frontend/src/bundle.secret.test.ts` builds the app with a fake key and fails if it appears. |
+| Example environment file | `off-chain/.env.example` |
+| Protocol specification | `spec/reward-proof.md` |
+| Business case and risks | `PITCH.md` |
+| Build and test from a clean clone | `just clean && just build && just test` |
 
 ## Tests
 
@@ -152,9 +172,40 @@ To rebuild the Aiken parity cases, run `npx tsx scripts/gen-merkle-parity.ts` fr
 - Claims need no signature. Anyone can submit a claim, and the payment always goes to the address in the leaf.
 - The bitmap in the datum stops a second claim of the same leaf.
 - The operator can be a quorum. It is a stake script that checks that at least `threshold` of its signers are in the required signers of the transaction. The campaign accepts it because a script operator is authorized by a withdrawal from that script. No change to the campaign validator was needed.
-- Each claim also mints a receipt token to the payee. The receipt policy accepts the mint only when the same transaction spends the campaign with a claim, so a receipt proves a real payment.
-- Settings from [contracts-library](https://github.com/input-output-hk/contracts-library) (beta) can pause campaign creation and root publication. It never blocks claims or refunds. The library is pre-release and not audited. Keep its Aiken and npm versions pinned.
+- A claim made with this app also mints a receipt token to the payee. The receipt policy accepts the mint only when the same transaction spends the campaign with a claim, so a receipt proves a real payment. The receipt is optional: a claim without one is still valid, and the claim check shows it as a note, not a failure.
+- Settings from [contracts-library](https://github.com/input-output-hk/contracts-library) (beta) can pause the creation of new campaigns. It never blocks a live campaign: publish, veto, claim and refund keep working. The library is pre-release and not audited. Keep its Aiken and npm versions pinned.
 - The Settings validator is precompiled in `@contracts-library/meshjs`, so it is not in `blueprint/plutus.json`.
+
+## Attacks and the rule that stops each
+
+Each row is covered by a test in `on-chain/lib/reward_proof/`. The names are the Aiken test names.
+
+| Attack | Rule that stops it | Test |
+|---|---|---|
+| Claim the same leaf twice | The bitmap bit must be clear and the continuation must set it | `claim_rejects_double_claim`, `claim_rejects_unmarked_bitmap` |
+| Claim before the dispute window ends | The lower bound of the validity range is at or after `dispute_end` | `claim_rejects_inside_dispute_window` |
+| Claim after the deadline, or with an open range | The upper bound must exist and be at or before `claim_deadline` | `claim_rejects_after_deadline`, `claim_rejects_unbounded_range`, `claim_rejects_without_upper_bound` |
+| Claim with a proof for another leaf, or a proof of the wrong size | The proof must rebuild the root and match the declared depth | `claim_rejects_proof_for_other_index`, `claim_rejects_short_proof`, `claim_rejects_long_proof`, `claim_rejects_tree_deeper_than_declared`, `claim_rejects_leaf_beyond_declared_total` |
+| Claim a bigger amount than the leaf holds | The amount is part of the leaf hash | `claim_rejects_inflated_amount` |
+| Send the reward to another address, or add a stake key | The payout address is rebuilt from the leaf | `claim_rejects_other_payee`, `claim_rejects_relayer_stake_key` |
+| Pay less than the leaf says | The payout must hold at least the leaf amount | `claim_rejects_underpayment` |
+| Reuse one payout for two campaign inputs | The payout datum carries the reference of the input it pays for | `claim_rejects_payment_tagged_for_other_input` |
+| Drain more than the budget or eat the ADA reserve | The campaign output keeps the value minus the payout and at least the reserve | `claim_rejects_overdraw`, `claim_rejects_eating_the_reserve`, `claim_rejects_token_overdraw` |
+| Change the datum, add junk tokens or move the campaign to another stake key | The continuation has the exact datum, value and address | `claim_rejects_altered_datum`, `claim_rejects_junk_tokens`, `claim_rejects_other_stake_on_continuation` |
+| Spend a fake UTxO at the script address | The input must hold the campaign NFT | `claim_rejects_utxo_without_nft` |
+| Publish a root without being the operator | The operator credential must authorize | `publish_rejects_non_operator` |
+| Publish a root with one signer when the operator is a quorum | At least `threshold` distinct signers must approve | `one_signer_is_not_two`, `repeated_signatory_counts_once`, `duplicated_allowlist_is_rejected` |
+| Backdate the dispute window or squeeze the claim window | `dispute_end` is anchored to the upper bound and leaves `min_claim_window` | `publish_rejects_backdated_window`, `publish_rejects_short_claim_window` |
+| Veto at the last moment so no time is left to publish again, then refund | Create needs a claim deadline that leaves two dispute windows for every root and then the claim window | `late_vetoes_cannot_run_out_the_clock`, `create_rejects_room_for_one_round_with_vetoes_left`, `create_rejects_one_unit_below_every_round` |
+| Replace a live root, preload the bitmap or promise more than the balance | Publish works only from `Funded` or `Vetoed`, with an empty bitmap and a total within the balance | `publish_rejects_replacing_a_live_root`, `publish_rejects_prefilled_bitmap`, `publish_rejects_total_above_balance` |
+| Veto without being the sponsor, late, or too many times | Sponsor signature, the window and `max_vetoes` | `veto_rejects_non_sponsor`, `veto_rejects_after_window`, `veto_rejects_past_the_limit` |
+| Refund early, without being the sponsor, or keep the NFT | After the deadline, sponsor signature and the NFT burn | `refund_rejects_at_deadline`, `refund_rejects_non_sponsor`, `refund_rejects_without_burn` |
+| Bypass the pause with a fake Settings UTxO | Settings are read by NFT from a reference input | `create_rejects_fake_settings`, `create_rejects_without_settings`, `create_rejects_while_paused` |
+| Pause after a veto so the operator cannot publish again, then refund | The pause blocks only new campaigns, never publish | `publish_after_veto_works_while_paused`, `publish_works_while_paused` |
+| Publish the true root with a wrong leaf count so no proof fits | The root check compares the leaf count, so the sponsor vetoes | `fails when the true root is published with another leaf count` (frontend) |
+| Earn staking rewards on the budget with a stake credential | Create needs a campaign address with no stake credential | `create_rejects_a_stake_credential` |
+| Mint a second NFT or one with another name | One NFT, named from the seed, with the seed spent | `create_rejects_two_nfts`, `create_rejects_wrong_name`, `create_rejects_unspent_seed` |
+| Forge a receipt | A receipt is minted only with a claim of that campaign and leaf, and sent with the payout | `a26_no_claim_in_the_tx_fails`, `a26_name_of_another_index_fails`, `a26_two_receipts_in_one_claim_fails`, `a26_receipt_not_sent_with_the_payout_fails` |
 
 ## Network
 

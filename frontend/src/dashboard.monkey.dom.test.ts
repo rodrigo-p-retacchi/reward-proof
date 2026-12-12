@@ -60,7 +60,9 @@ afterEach(() => {
 
 function hasInjected(host: HTMLElement): boolean {
   return (
-    host.querySelector("script") !== null ||
+    host.querySelector("script, iframe, object, embed") !== null ||
+    [...host.querySelectorAll("a")].some((a) => !/^https:\/\//.test(a.getAttribute("href") ?? "https://")) ||
+    [...host.querySelectorAll("[onerror], [onload], [onclick]")].length > 0 ||
     [...host.querySelectorAll("img")].some((img) => img.getAttribute("src") === "x") ||
     (globalThis as { hacked?: number }).hacked === 1
   );
@@ -145,7 +147,10 @@ describe("dashboard monkey: random sessions", () => {
         if (refunded) expect(claimed + live.balance <= w.initialBudget, where).toBe(true);
         else expect(claimed + live.balance, where).toBe(w.initialBudget);
       }
-      expect(w.probe.calls.claim ?? 0, where).toBeLessThanOrEqual(w.rows.length + 40);
+      const claimClicks = trail.filter((entry) => entry === "click:Claim reward").length;
+      expect(w.probe.calls.claim ?? 0, where).toBeLessThanOrEqual(claimClicks);
+      const newlyClaimed = overview.rewards.filter((r) => r.claimed).length - w.rows.filter((r) => r.claimed).length;
+      expect(newlyClaimed, where).toBeLessThanOrEqual(1);
     }
   });
 });

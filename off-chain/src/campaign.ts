@@ -46,7 +46,7 @@ import { quorumParts, type QuorumApproval } from "./quorum.js";
 import { chainTime } from "./settings.js";
 
 export const NO_STAKE = "00".repeat(28);
-export const DEFAULT_TTL_MS = 60_000;
+export const DEFAULT_TTL_MS = 180_000;
 export const MAX_LEAVES = 16384;
 
 const MAX_U64 = (1n << 64n) - 1n;

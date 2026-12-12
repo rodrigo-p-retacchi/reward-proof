@@ -1,4 +1,5 @@
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 
 import { deserializeAddress, MeshWallet } from "@meshsdk/core";
 
@@ -214,15 +215,37 @@ function readLeaves(path: string): RewardLeaf[] {
   }));
 }
 
+export type SignableTx = {
+  sign(options?: { signers: MeshWallet[] }): Promise<unknown>;
+  submit(): Promise<unknown>;
+  txHash: string;
+};
+
+export async function signAndSubmit(
+  built: SignableTx,
+  send: (tx: SignableTx) => Promise<string>,
+  signers?: MeshWallet[],
+): Promise<string> {
+  if (signers) await built.sign({ signers });
+  else await built.sign();
+  return send(built);
+}
+
 async function submit(
-  built: { sign(): Promise<unknown>; submit(): Promise<unknown>; txHash: string },
+  built: SignableTx,
   provider: Parameters<typeof waitForTx>[0],
   address: string,
+  signers?: MeshWallet[],
 ): Promise<string> {
-  await built.sign();
-  await submitOnce(built, provider);
-  await waitForTx(provider, built.txHash, address);
-  return built.txHash;
+  return signAndSubmit(
+    built,
+    async (tx) => {
+      await submitOnce(tx, provider);
+      await waitForTx(provider, tx.txHash, address);
+      return tx.txHash;
+    },
+    signers,
+  );
 }
 
 const QUORUM_FILE = "quorum.json";
@@ -376,6 +399,107 @@ async function manifest(budget: string, lpUnit: string): Promise<void> {
   console.log(`wrote ${MANIFEST_FILE} and leaves.json`);
 }
 
+export type CampaignActions = {
+  create(args: {
+    budget: bigint;
+    reserve: bigint;
+    disputeWindow: number;
+    minClaimWindow: number;
+    claimDeadline: number;
+    maxVetoes: number;
+    operator?: CampaignDatum["operator"];
+  }): Promise<{ built: SignableTx; campaignId: string }>;
+  publishRoot(
+    utxo: unknown,
+    root: { root: string; totalLeaves: number; totalAmount: bigint },
+    approval?: QuorumApproval,
+  ): Promise<{ built: SignableTx; disputeEnd: number }>;
+  veto(utxo: unknown): Promise<SignableTx>;
+  claimFrom(datum: CampaignDatum, now: number): number;
+  claim(utxo: unknown, leaf: RewardLeaf, proof: string[]): Promise<SignableTx>;
+  refund(utxo: unknown): Promise<SignableTx>;
+};
+
+export async function runCreate(opts: {
+  contract: Pick<CampaignActions, "create">;
+  now: number;
+  devnet: boolean;
+  budget: bigint;
+  disputeSec: number;
+  durationSec: number;
+  maxVetoes: number;
+  operator?: CampaignDatum["operator"];
+  send: (tx: SignableTx) => Promise<string>;
+}): Promise<{ campaignId: string; txHash: string }> {
+  const { built, campaignId } = await opts.contract.create({
+    budget: opts.budget,
+    reserve: RESERVE,
+    disputeWindow: opts.disputeSec * 1000,
+    minClaimWindow: opts.devnet ? DEVNET_CLAIM_WINDOW_MS : CLAIM_WINDOW_MS,
+    claimDeadline: opts.now + opts.durationSec * 1000,
+    maxVetoes: opts.maxVetoes,
+    operator: opts.operator,
+  });
+  const txHash = await signAndSubmit(built, opts.send);
+  return { campaignId, txHash };
+}
+
+export async function runPublish(opts: {
+  contract: Pick<CampaignActions, "publishRoot">;
+  utxo: unknown;
+  leaves: RewardLeaf[];
+  approval?: QuorumApproval;
+  signers?: MeshWallet[];
+  send: (tx: SignableTx) => Promise<string>;
+}): Promise<{ root: string; txHash: string; disputeEnd: number }> {
+  const tree = treeFor(opts.leaves);
+  const total = opts.leaves.reduce((sum, leaf) => sum + leaf.amount, 0n);
+  const root = { root: tree.root, totalLeaves: opts.leaves.length, totalAmount: total };
+  const { built, disputeEnd } = await opts.contract.publishRoot(opts.utxo, root, opts.approval);
+  const txHash = await signAndSubmit(built, opts.send, opts.signers);
+  return { root: tree.root, txHash, disputeEnd };
+}
+
+export async function runVeto(opts: {
+  contract: Pick<CampaignActions, "veto">;
+  utxo: unknown;
+  send: (tx: SignableTx) => Promise<string>;
+}): Promise<string> {
+  const built = await opts.contract.veto(opts.utxo);
+  return signAndSubmit(built, opts.send);
+}
+
+export async function runClaim(opts: {
+  contract: Pick<CampaignActions, "claimFrom" | "claim">;
+  datum: CampaignDatum;
+  now: number;
+  leaves: RewardLeaf[];
+  index: number;
+  waitUntil: (target: number) => Promise<void>;
+  reloadUtxo: () => Promise<unknown>;
+  send: (tx: SignableTx) => Promise<string>;
+}): Promise<{ leaf: RewardLeaf; txHash: string }> {
+  const leaf = opts.leaves[opts.index];
+  if (leaf === undefined) throw new Error(`No leaf ${opts.index}`);
+  const proof = treeFor(opts.leaves).proofFor(leaf.index);
+  await opts.waitUntil(opts.contract.claimFrom(opts.datum, opts.now));
+  const built = await opts.contract.claim(await opts.reloadUtxo(), leaf, proof);
+  const txHash = await signAndSubmit(built, opts.send);
+  return { leaf, txHash };
+}
+
+export async function runRefund(opts: {
+  contract: Pick<CampaignActions, "refund">;
+  datum: CampaignDatum;
+  waitUntil: (target: number) => Promise<void>;
+  reloadUtxo: () => Promise<unknown>;
+  send: (tx: SignableTx) => Promise<string>;
+}): Promise<string> {
+  await opts.waitUntil(opts.datum.claimDeadline + 1000);
+  const built = await opts.contract.refund(await opts.reloadUtxo());
+  return signAndSubmit(built, opts.send);
+}
+
 async function create(args: string[]): Promise<void> {
   const [budget, disputeSec, durationSec, maxVetoes, mode] = args;
   const { contract, wallet, provider } = await connect();
@@ -385,16 +509,21 @@ async function create(args: string[]): Promise<void> {
   const devnet = await topupOnDevnet(provider, address, "10000");
   if (devnet) console.log(`Funded ${address.slice(0, 20)}… from the devnet faucet.`);
   const now = await chainTime(provider);
-  const { built, campaignId } = await contract.create({
+  const { campaignId, txHash } = await runCreate({
+    contract,
+    now,
+    devnet,
     budget: BigInt(budget!),
-    reserve: RESERVE,
-    disputeWindow: Number(disputeSec) * 1000,
-    minClaimWindow: devnet ? DEVNET_CLAIM_WINDOW_MS : CLAIM_WINDOW_MS,
-    claimDeadline: now + Number(durationSec) * 1000,
+    disputeSec: Number(disputeSec),
+    durationSec: Number(durationSec),
     maxVetoes: Number(maxVetoes ?? "2"),
     operator,
+    send: async (tx) => {
+      await submitOnce(tx, provider);
+      await waitForTx(provider, tx.txHash, address);
+      return tx.txHash;
+    },
   });
-  const txHash = await submit(built, provider, address);
   writeFileSync(CAMPAIGN_FILE, `${JSON.stringify({ campaignId }, null, 2)}\n`);
   console.log(`Campaign created: ${campaignId}`);
   console.log(`  tx: ${txHash}`);
@@ -408,9 +537,6 @@ async function show(): Promise<void> {
 async function publish(path: string): Promise<void> {
   const { contract, provider, wallet, utxo, datum } = await loadCampaign();
   const leaves = readLeaves(path);
-  const tree = treeFor(leaves);
-  const total = leaves.reduce((sum, leaf) => sum + leaf.amount, 0n);
-  const root = { root: tree.root, totalLeaves: leaves.length, totalAmount: total };
   let approval: QuorumApproval | undefined;
   let signers: MeshWallet[] | undefined;
   if (datum.operator.kind === "script") {
@@ -422,39 +548,74 @@ async function publish(path: string): Promise<void> {
     signers = [wallet, ...approvers.map((approver) => wallets.get(approver)!).filter((w) => w !== wallet)];
     console.log(`Quorum approvals: ${approvers.length} (threshold ${quorum.terms.threshold} of ${quorum.terms.signers.length})`);
   }
-  const { built, disputeEnd } = await contract.publishRoot(utxo, root, approval);
-  if (signers) await built.sign({ signers });
-  const txHash = await submit(built, provider, await wallet.getChangeAddress());
-  console.log(`Root published: ${tree.root}`);
+  const address = await wallet.getChangeAddress();
+  const { root, txHash, disputeEnd } = await runPublish({
+    contract,
+    utxo,
+    leaves,
+    approval,
+    signers,
+    send: async (tx) => {
+      await submitOnce(tx, provider);
+      await waitForTx(provider, tx.txHash, address);
+      return tx.txHash;
+    },
+  });
+  console.log(`Root published: ${root}`);
   console.log(`  tx: ${txHash}`);
   console.log(`  claims open at ${new Date(disputeEnd).toISOString()}`);
 }
 
 async function veto(): Promise<void> {
   const { contract, provider, wallet, utxo } = await loadCampaign();
-  const built = await contract.veto(utxo);
-  const txHash = await submit(built, provider, await wallet.getChangeAddress());
+  const address = await wallet.getChangeAddress();
+  const txHash = await runVeto({
+    contract,
+    utxo,
+    send: async (tx) => {
+      await submitOnce(tx, provider);
+      await waitForTx(provider, tx.txHash, address);
+      return tx.txHash;
+    },
+  });
   console.log(`Root vetoed. tx: ${txHash}`);
 }
 
 async function claim(index: string, path: string): Promise<void> {
   const { contract, provider, wallet, datum } = await loadCampaign();
   const leaves = readLeaves(path);
-  const leaf = leaves[Number(index)];
-  if (leaf === undefined) throw new Error(`No leaf ${index} in ${path}`);
-  const proof = treeFor(leaves).proofFor(leaf.index);
-  await waitUntil(provider, contract.claimFrom(datum, await chainTime(provider)));
-  const current = await loadCampaign();
-  const built = await contract.claim(current.utxo, leaf, proof);
-  const txHash = await submit(built, provider, await wallet.getChangeAddress());
+  const address = await wallet.getChangeAddress();
+  const { leaf, txHash } = await runClaim({
+    contract,
+    datum,
+    now: await chainTime(provider),
+    leaves,
+    index: Number(index),
+    waitUntil: (target) => waitUntil(provider, target),
+    reloadUtxo: async () => (await loadCampaign()).utxo,
+    send: async (tx) => {
+      await submitOnce(tx, provider);
+      await waitForTx(provider, tx.txHash, address);
+      return tx.txHash;
+    },
+  });
   console.log(`Claimed ${leaf.amount} for ${leaf.pkh}. tx: ${txHash}`);
 }
 
 async function refund(): Promise<void> {
   const { contract, provider, wallet, datum } = await loadCampaign();
-  await waitUntil(provider, datum.claimDeadline + 1000);
-  const built = await contract.refund((await loadCampaign()).utxo);
-  const txHash = await submit(built, provider, await wallet.getChangeAddress());
+  const address = await wallet.getChangeAddress();
+  const txHash = await runRefund({
+    contract,
+    datum,
+    waitUntil: (target) => waitUntil(provider, target),
+    reloadUtxo: async () => (await loadCampaign()).utxo,
+    send: async (tx) => {
+      await submitOnce(tx, provider);
+      await waitForTx(provider, tx.txHash, address);
+      return tx.txHash;
+    },
+  });
   console.log(`Campaign refunded. tx: ${txHash}`);
 }
 
@@ -533,7 +694,12 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((err) => {
-  console.error(err instanceof Error ? err.message : err);
-  process.exit(1);
-});
+const isEntryPoint =
+  process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
+
+if (isEntryPoint) {
+  main().catch((err) => {
+    console.error(err instanceof Error ? err.message : err);
+    process.exit(1);
+  });
+}

@@ -26,7 +26,7 @@ The operator can be one key or a quorum, for example 2 of 3 signers. A quorum ne
 | Campaign policy id (= script hash) | `c3ea44834833e88d25563665648291aa6bfd45df66d718401c794189` |
 | Settings address | `addr_test1wq2cutg8x750wpdhgsce52xh8jyjz6ngv9dautuasrhvnvc4pt5cq` |
 | Settings NFT policy id | `158e2d0737a8f705b744319a28d73c89216a68615bde2f9d80eec9b3` |
-| Current campaign id (operator is a 2 of 3 quorum) | `ff064fd238785348c8d607ec1fc3e7c36838e4589ed9aa9421362866195d4b4a` |
+| Current campaign id (operator is a 2 of 3 quorum) | `6df71a2d52e648ac4075871fa1443f302da1241b3a23fbeb4bfe40cfc1d3cc6d` |
 | Quorum script hash | `1913bfc74815fc6940f864173171f3acbac268789af01284492bf03d` |
 | Receipt policy id | `807fd8864d0517b22178a75fa2350af0d7794a91fa053eff1bfe7b24` |
 | First demo campaign id (previous validator) | `038c317a44b5c04ce7b69c8c48be5f6ca4060922dc0e7f479b9b736476c2a97f` |
@@ -70,7 +70,9 @@ A third campaign had both claims made with the receipt, one from the browser and
 | Claim 66.666666 ADA from the browser, with a receipt | [`983b9b7f…`](https://preprod.cardanoscan.io/transaction/983b9b7fcc25278c7b5729d0cd45b68baf9d3bf057407898b7c4d51d0c914637) |
 | Claim 33.333333 ADA from the CLI, with a receipt | [`4ef40b5b…`](https://preprod.cardanoscan.io/transaction/4ef40b5b8803f2be4d560423ea18dad0a3e844e714d809ebb7eb7429642638c8) |
 
-The campaigns above ran with an earlier version of the campaign validator, so they live at another script address. The current validator makes create reserve time for every veto round. The current campaign has a 2 of 3 quorum as its operator. The root needs the approval of two of the three signers. The frontend points to this campaign (`ff064fd2…`).
+The campaigns above ran with an earlier version of the campaign validator, so they live at another script address. The current validator makes create reserve time for every veto round and runs with a 2 of 3 quorum as its operator.
+
+An earlier quorum campaign (`ff064fd2…`) ran both claims on the current validator:
 
 | Step | Transaction |
 |---|---|
@@ -80,7 +82,17 @@ The campaigns above ran with an earlier version of the campaign validator, so th
 | Claim 66.666666 ADA from the browser, with a receipt | [`600caefc…`](https://preprod.cardanoscan.io/transaction/600caefc94d263e174e0e610384145b393e252646decbb2a62127565aa236a2f) |
 | Claim 33.333333 ADA from the CLI, with a receipt | [`9189d449…`](https://preprod.cardanoscan.io/transaction/9189d44979c9abd19511cbd6545836898a5b4e553e5a905a1f720238efd34035) |
 
-The sponsor can take back what is left and the 12 ADA reserve after the claim deadline (2026-12-18 03:42 UTC).
+The current campaign (`6df71a2d…`), which the frontend points to, exercises the full lifecycle on the same validator with outgoing LP transfer deduction enabled (wallet A: 600 net LP → 70.588235 ADA; wallet B: 400 minted − 100 burned − 50 transferred out = 250 net LP → 29.411764 ADA):
+
+| Step | Transaction |
+|---|---|
+| Create campaign with 2 of 3 quorum operator (100 ADA) | [`e3731724…`](https://preprod.cardanoscan.io/transaction/e37317248578c15c58dd81a6da9c7f1a941927f80887ee11b7a1b3d285ea59c9) |
+| Publish a wrong root with two quorum approvals | [`cfc299f1…`](https://preprod.cardanoscan.io/transaction/cfc299f18f375ac53ee191f2b504fdc732794c3a4b074acf283fb21a7dea2c0a) |
+| Sponsor vetoes the wrong root (1/2) | [`324aa7fb…`](https://preprod.cardanoscan.io/transaction/324aa7fb720b3a10a001938f7a6f979848d517cf55cb7e4314e4ee801dc1cc33) |
+| Publish the right root with two quorum approvals | [`448c2999…`](https://preprod.cardanoscan.io/transaction/448c299997d3eb9c9ae1d5b1fa4fe6e4d8fc4372d1970012cdb8118f93f0ca17) |
+| Claim 29.411764 ADA with a receipt | [`f9171501…`](https://preprod.cardanoscan.io/transaction/f917150168ab45009619236809a8d50b5a1e9da27b663396d9ce9da2a5fb7c81) |
+
+70.588235 ADA remains open to claim for wallet A. The sponsor can take back what is left and the 12 ADA reserve after the claim deadline (2026-12-19 16:01 UTC).
 
 ## Architecture
 

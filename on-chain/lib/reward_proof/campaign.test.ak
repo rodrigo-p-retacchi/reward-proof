@@ -13,6 +13,8 @@ use helpers.{
 use reward_proof/bitmap
 use reward_proof/campaign
 use reward_proof/merkle.{no_stake}
+use reward_proof/quorum
+use reward_proof/sharded_scenario
 use reward_proof/types.{
   CampaignDatum, Claim, Funded, Proposed, PublishRoot, Refund, SpendRedeemer,
   Veto, Vetoed,
@@ -1097,4 +1099,45 @@ test refund_succeeds_from_a_vetoed_campaign() {
     extra_signatories: [sponsor_key],
   }
   run(vetoed, Refund, tx)
+}
+
+/// Offline examples use the same transaction contexts and validator entry points as the protocol tests.
+pub fn scenario_check(action: Int, prior: Int) -> Void {
+  expect
+    when action is {
+      0 ->
+        if prior == 0 {
+          run(proposed(), claim(0), good_claim_tx())
+        } else {
+          run(after_claim(), claim(0), good_claim_tx())
+        }
+      1 ->
+        veto_with(
+          CampaignDatum { ..proposed(), vetoes: prior },
+          sponsor_key,
+          9_000,
+        )
+      2 -> refund_with(sponsor_key, deadline + 1, -1)
+      3 ->
+        quorum.approved(
+          [sponsor_key, operator_key, attacker_key],
+          2,
+          if prior == 1 {
+            [operator_key]
+          } else {
+            [operator_key, sponsor_key]
+          },
+        )
+      4 ->
+        publish_at(
+          CampaignDatum { ..funded(), phase: Vetoed, vetoes: prior },
+          operator_key,
+          5_000,
+          6_000,
+        )
+      5 -> sharded_scenario.scenario_dispute(prior)
+      6 -> sharded_scenario.scenario_dispute(3)
+      _ -> False
+    }
+  Void
 }

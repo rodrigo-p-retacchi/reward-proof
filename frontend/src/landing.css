@@ -1,0 +1,241 @@
+/* Overview page: one column of plain-English sections, left aligned. */
+
+.landing {
+  max-width: 960px;
+}
+
+.landing-hero {
+  padding: var(--s8) 0 var(--s7);
+  max-width: 720px;
+}
+
+.landing-hero h1 {
+  margin: 0 0 var(--s4);
+  font-size: clamp(36px, 6vw, 60px);
+  line-height: 1.06;
+  letter-spacing: -0.03em;
+  font-weight: 800;
+}
+
+.landing-lead {
+  margin: 0 0 var(--s5);
+  max-width: 56ch;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1.6;
+}
+
+.landing-ctas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s3);
+}
+
+/* The simulation button carries the lab's violet so it never reads as the real campaign. */
+.btn.landing-sim {
+  background: transparent;
+  border-color: rgba(139, 92, 246, 0.6);
+  color: #ddd0ff;
+}
+
+.btn.landing-sim:hover {
+  background: rgba(139, 92, 246, 0.16);
+}
+
+.sim-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(139, 92, 246, 0.22);
+  color: #c4b5fd;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.landing-note {
+  margin: var(--s4) 0 0;
+  max-width: 60ch;
+  color: var(--faint);
+  font-size: 14px;
+}
+
+.landing-section {
+  padding: var(--s7) 0;
+  border-top: 1px solid var(--border);
+}
+
+.landing-section h2 {
+  margin: 0 0 var(--s5);
+  font-size: 26px;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+}
+
+.landing-sub {
+  margin: calc(-1 * var(--s3)) 0 var(--s5);
+  color: var(--muted);
+}
+
+.landing-section h3 {
+  margin: 0 0 var(--s2);
+  font-size: 17px;
+  line-height: 1.35;
+}
+
+.landing-section p {
+  margin: 0;
+  color: var(--muted);
+}
+
+/* How it works: three steps on one track, joined by a line. */
+.how-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.how-step-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  margin-bottom: var(--s4);
+}
+
+.how-step:not(:last-child) .how-step-head::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, var(--border-strong), transparent);
+}
+
+.landing-icon {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  fill: none;
+  stroke: #9dbbff;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.how-step-number {
+  color: var(--faint);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Rules: three short statements, separated by a rule line rather than boxed. */
+.rule-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s5);
+}
+
+.rule-card {
+  padding-top: var(--s4);
+  border-top: 2px solid var(--success);
+}
+
+/* Proof strip */
+.proof-list {
+  display: grid;
+  gap: 0;
+  margin: 0 0 var(--s6);
+  padding: 0;
+  list-style: none;
+}
+
+.proof-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s4);
+  padding: var(--s3) 0;
+  border-bottom: 1px solid var(--border);
+  min-width: 0;
+}
+
+.proof-label {
+  font-weight: 600;
+}
+
+.figures {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--s5);
+  margin: 0;
+}
+
+.figure {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  gap: var(--s1);
+}
+
+.figure-value {
+  margin: 0;
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+.figure-label {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.landing-hero .nowrap {
+  white-space: nowrap;
+}
+
+.landing-footer {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: var(--s5) var(--s5) var(--s7);
+  color: var(--faint);
+  font-size: 14px;
+}
+
+@media (max-width: 860px) {
+  .how-steps,
+  .rule-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .how-step:not(:last-child) .how-step-head::after {
+    display: none;
+  }
+
+  .figures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .landing-hero {
+    padding-top: var(--s6);
+  }
+
+  .landing-ctas .btn {
+    width: 100%;
+  }
+
+  .figure-value {
+    font-size: 26px;
+  }
+
+  .proof-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

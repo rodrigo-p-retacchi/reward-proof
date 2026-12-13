@@ -25,6 +25,7 @@ describe("production bundle", () => {
       stdio: "pipe",
     });
     const built = files(out);
+    expect(built.some((path) => /enable-wallet-.*\.js$/.test(path))).toBe(true);
     expect(built.length).toBeGreaterThan(0);
     for (const path of built) {
       const text = readFileSync(path, "latin1");

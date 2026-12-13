@@ -1,9 +1,22 @@
-import type { Campaign } from "./client.js";
+import type { Campaign, Operator } from "./client.js";
 
 export type Availability = { allowed: true } | { allowed: false; reason: string };
 
 const allowed: Availability = { allowed: true };
 const denied = (reason: string): Availability => ({ allowed: false, reason });
+
+export function canPublish(campaign: Campaign, now: number): Availability {
+  if (campaign.phase === "proposed") return denied("A root is already published.");
+  if (now >= campaign.claimDeadline) return denied("The claim deadline has passed.");
+  return allowed;
+}
+
+export function isOperator(operator: Operator, credentialHash: string | null): boolean {
+  if (credentialHash === null) return false;
+  const target = credentialHash.toLowerCase();
+  if (operator.kind === "key") return operator.hash.toLowerCase() === target;
+  return operator.quorumSigners?.some((signer) => signer.toLowerCase() === target) ?? false;
+}
 
 export function canClaim(campaign: Campaign, now: number): Availability {
   if (campaign.phase !== "proposed" || campaign.disputeEnd === null) {
@@ -40,8 +53,8 @@ export const STEPS = ["Funded", "Root published", "Dispute window", "Claims open
 
 export function statusOf(campaign: Campaign, now: number): CampaignStatus {
   if (campaign.phase !== "proposed" && now > campaign.claimDeadline) return { label: "Closed, refund available", tone: "neutral", step: 4 };
-  if (campaign.phase === "vetoed") return { label: "Root vetoed, waiting for a new root", tone: "danger", step: 1 };
-  if (campaign.phase === "funded") return { label: "Funded, waiting for the root", tone: "neutral", step: 0 };
+  if (campaign.phase === "vetoed") return { label: "Split vetoed, waiting for a corrected split", tone: "danger", step: 1 };
+  if (campaign.phase === "funded") return { label: "Funded, waiting for the split", tone: "neutral", step: 0 };
   if (campaign.disputeEnd !== null && now < campaign.disputeEnd) {
     return { label: "Dispute window open", tone: "warning", step: 2 };
   }

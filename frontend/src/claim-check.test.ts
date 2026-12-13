@@ -77,6 +77,7 @@ describe("checkClaim", () => {
   it("accepts a claim with a receipt and reports the block", () => {
     const evidence = checkClaim("aa".repeat(32), claimTx(), block, context);
     expect(evidence).toMatchObject({ index: 0, holder: "addr_test1alice", amount: 7_000_000n, paid: 7_000_000n, confirmations: 5, blockHeight: 100 });
+    expect(evidence.rewardUnit).toBe("lovelace");
     expect(evidence.receipt).toBe(context.receiptPolicy + receiptName(campaignId, 0));
     expect(evidence.checks.every((check) => check.passed)).toBe(true);
   });

@@ -2,7 +2,10 @@ import type { UTxO } from "@meshsdk/core";
 import { describe, expect, it } from "vitest";
 import { attribute, treeFor, type CampaignDatum } from "reward-proof-off-chain";
 import {
+  latestPublication,
+  cachedTransactionReads,
   attributedLeaves,
+  ChainCampaignClient,
   leafOf,
   operatorView,
   recomputeRoot,
@@ -106,6 +109,36 @@ describe("recomputeRoot", () => {
   it("needs a published root", () => {
     expect(() => recomputeRoot(manifest, datum({ kind: "funded" }))).toThrow("No root");
   });
+
+  it("produces byte-identical roots between frontend and off-chain for both v1 and v2", () => {
+    const events = [
+      { txHash: "a1".repeat(32), slot: 100, mints: [{ ...alice, qty: 600n }], burns: [] },
+      { txHash: "a2".repeat(32), slot: 150, mints: [{ ...bob, qty: 600n }], burns: [] },
+      { txHash: "a3".repeat(32), slot: 175, mints: [], burns: [{ ...bob, qty: 200n }] },
+    ];
+    for (const version of [1, 2] as const) {
+      const m: ResolvedAttribution = {
+        lpUnit: manifest.lpUnit,
+        fromSlot: 100,
+        toSlot: 199,
+        budget: 100_000_000n,
+        attributionVersion: version,
+        events,
+      };
+      const offChainLeaves = attribute(events, { budget: m.budget, fromSlot: m.fromSlot, toSlot: m.toSlot, version });
+      const offChainRoot = treeFor(offChainLeaves).root;
+      const totalAmount = offChainLeaves.reduce((sum, l) => sum + l.amount, 0n);
+      const checked = recomputeRoot(
+        m,
+        datum({ kind: "proposed", root: offChainRoot, totalLeaves: offChainLeaves.length, totalAmount, disputeEnd: 50_000 }),
+      );
+      expect(checked.recomputed).toBe(offChainRoot);
+      expect(checked.matches).toBe(true);
+      if (version === 2) {
+        expect(checked.breakdown[0]!.weight).toBe(60_000n);
+      }
+    }
+  });
 });
 
 describe("leafOf", () => {
@@ -138,6 +171,19 @@ describe("resolveAttribution", () => {
     expect(calls[1]).toContain(`assets/${manifest.lpUnit}/transactions`);
   });
 
+  it("includes pre-window balances when verifying a v2 deployment", async () => {
+    const { events: _, ...bare } = manifest;
+    const fetcher = { get: async (path: string) => {
+      if (path.includes("/history")) return [];
+      if (path.includes("/transactions")) return [{tx_hash:"early"}];
+      if (path === "txs/early") return {slot:1};
+      return { inputs:[], outputs:[] };
+    }};
+    const result = await resolveAttribution({...bare,attributionVersion:2}, fetcher as never);
+    expect(result.attributionVersion).toBe(2);
+    expect(result.events).toEqual([]);
+  });
+
   it("skips transfer transactions when includeTransfers is false", async () => {
     const { events: _events, ...bare } = manifest;
     const calls: string[] = [];
@@ -151,6 +197,15 @@ describe("resolveAttribution", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]).toContain(`assets/${manifest.lpUnit}/history`);
   });
+});
+
+it.each([1, 2] as const)("reproduces the off-chain v%i root with a late mint", version => {
+  const events = [...manifest.events, {...manifest.events[0]!, slot:199, mints:[{...bob,qty:50n}]}];
+  const leaves = attribute(events, { budget:manifest.budget, fromSlot:100, toSlot:200, version });
+  const expected = treeFor(leaves).root;
+  const computed = recomputeRoot({...manifest, events, attributionVersion:version}, proposed(expected, leaves.reduce((n,l)=>n+l.amount,0n)));
+  expect(computed.recomputed).toBe(expected);
+  expect(computed.matches).toBe(true);
 });
 
 describe("operatorView", () => {
@@ -186,4 +241,34 @@ describe("operatorView", () => {
     const { quorumScript } = await import("reward-proof-off-chain");
     expect(quorumScript(deployment.quorum, "preprod").scriptHash).toBe("1913bfc74815fc6940f864173171f3acbac268789af01284492bf03d");
   });
+});
+
+describe("ChainCampaignClient.connect", () => {
+  it("times out if the wallet enable popup never resolves", async () => {
+    const client = new ChainCampaignClient({
+      blockfrostUrl: "https://example.invalid/blockfrost",
+      enableWallet: () => new Promise(() => {}),
+      enableTimeoutMs: 25,
+    });
+    await expect(client.connect("lace")).rejects.toThrow("Lace did not respond. Open Lace, unlock it and try again.");
+  });
+});
+
+it("shares concurrent transaction IO and retries a failed read", async () => {
+  let calls = 0;
+  const reads = cachedTransactionReads({ get: async () => {
+    if (++calls === 1) throw new Error("offline");
+    return { inputs: [], outputs: [] };
+  } });
+  const path = "txs/" + "11".repeat(32) + "/utxos";
+  await expect(reads.get(path)).rejects.toThrow("offline");
+  await Promise.all([reads.get(path), reads.get(path)]);
+  expect(calls).toBe(2);
+});
+
+it("does not reuse signatures from an earlier publication", () => {
+  const rows = [{txHash:"a", root:"r", label:"Root published", time:1, signers:["s"]},
+    {txHash:"b", root:"r", label:"Root published", time:2}];
+  expect(latestPublication(rows,"b","r")).toEqual(rows[1]);
+  expect(latestPublication(rows,"c","r")).toBeUndefined();
 });

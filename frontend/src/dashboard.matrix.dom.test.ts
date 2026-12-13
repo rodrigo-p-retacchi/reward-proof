@@ -80,8 +80,11 @@ describe("dashboard matrix: what the screen shows", () => {
     const { host, probe, rows, address } = await open(scenario);
     const campaign = probe.campaign();
     const now = scenario.time;
+    expect(host.textContent).toContain("Updated 0 s ago");
+    expect(host.textContent).toContain("Refundable");
+    expect(host.querySelectorAll(".steps [aria-current=step]")).toHaveLength(1);
     const claim = button(host, "Claim reward");
-    const veto = button(host, "Veto the root");
+    const veto = button(host, "Veto the split");
     const refund = button(host, "Refund the remaining budget");
     const row = address === null ? undefined : rows.find((item) => item.address === address);
     const hasReward = row !== undefined;
@@ -106,7 +109,7 @@ describe("dashboard matrix: what the screen shows", () => {
 
   it.each(scenarios)("survives hammering every button 25 times: $name", async (scenario) => {
     const { host, probe, initialBudget } = await open(scenario);
-    const labels = ["Claim reward", "Veto the root", "Refund the remaining budget", "Recompute the root", "Verify the root", "Download evidence"];
+    const labels = ["Claim reward", "Veto the split", "Refund the remaining budget", "Recompute the root", "Check the split", "Download evidence"];
     for (const label of labels) {
       const target = button(host, label);
       if (!target || !visible(target) || target.disabled) continue;

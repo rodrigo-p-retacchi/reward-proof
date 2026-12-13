@@ -20,6 +20,7 @@ const response = (body: unknown, ok = true) =>
 describe("parseDeployment", () => {
   it("parses bigint strings back to bigint", () => {
     const parsed = parseDeployment(valid);
+    expect(parsed.attribution.attributionVersion).toBe(1);
     expect(parsed.attribution.budget).toBe(10_000_000n);
     expect(parsed.attribution.events![0]!.mints[0]!.qty).toBe(5n);
   });
@@ -73,6 +74,19 @@ describe("parseDeployment", () => {
     expect(switched.campaignId).toBe(secondId);
     expect(switched.attribution.includeTransfers).toBe(false);
   });
+
+  it("parses optional attributionVersion and minRewardPerLeaf and rejects unknown versions", () => {
+    const v2 = parseDeployment({
+      ...valid,
+      attribution: { ...valid.attribution, attributionVersion: 2, minRewardPerLeaf: "2000000" },
+    });
+    expect(v2.attribution.attributionVersion).toBe(2);
+    expect(v2.attribution.minRewardPerLeaf).toBe(2_000_000n);
+    expect(parseDeployment(valid).attribution.attributionVersion).toBe(1);
+    expect(() => parseDeployment({ ...valid, attribution: { ...valid.attribution, attributionVersion: 3 } })).toThrow(
+      "attribution.attributionVersion",
+    );
+  });
 });
 
 describe("loadDeployment", () => {
@@ -82,5 +96,16 @@ describe("loadDeployment", () => {
 
   it("loads a valid file", async () => {
     expect((await loadDeployment(response(valid))).campaignId).toBe(valid.campaignId);
+  });
+
+  it("parses deployments/preprod.json with both legacy and sharded script sets", async () => {
+    const { readFileSync } = await import("node:fs");
+    const raw = JSON.parse(readFileSync(new URL("../../deployments/preprod.json", import.meta.url), "utf8"));
+    const parsed = parseDeployment(raw);
+    expect(parsed.scripts?.legacy.policyId).toBe("c3ea44834833e88d25563665648291aa6bfd45df66d718401c794189");
+    expect(parsed.scripts?.sharded.policyId).toBe("44c9547878b82cd721e351674abfe3b297b37a2e92ce26ab5f5716bc");
+    expect(parsed.campaigns?.map((c) => c.campaignId)).toContain(
+      "9463c1a82e08eb2bd61041311cd24b2bf1fa27f61191aa1e628fec0d84fc29e3",
+    );
   });
 });

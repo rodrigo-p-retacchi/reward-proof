@@ -98,7 +98,7 @@ async function step(w: World, dashboardRef: { current: ReturnType<World["mount"]
     if (input) {
       input.value = HOSTILE[Math.floor(pick() * HOSTILE.length)]!;
       input.dispatchEvent(new Event("input", { bubbles: true }));
-      const check = [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Check this claim");
+      const check = [...host.querySelectorAll("button")].find((b) => b.textContent?.trim().startsWith("Check this claim"));
       check?.click();
     }
     return "claim-check";
@@ -106,9 +106,10 @@ async function step(w: World, dashboardRef: { current: ReturnType<World["mount"]
   const all = [...host.querySelectorAll("button")].filter((b) => visible(b) && !b.closest("dialog"));
   if (all.length === 0) return "none";
   const target = all[Math.floor(pick() * all.length)]!;
+  const label = target.textContent?.trim() ?? "";
   const burst = pick() < 0.3 ? 1 + Math.floor(pick() * 30) : 1;
   for (let i = 0; i < burst; i++) target.click();
-  return `click:${target.textContent?.trim()}`;
+  return `click:${label}`;
 }
 
 describe("dashboard monkey: random sessions", () => {
@@ -147,10 +148,10 @@ describe("dashboard monkey: random sessions", () => {
         if (refunded) expect(claimed + live.balance <= w.initialBudget, where).toBe(true);
         else expect(claimed + live.balance, where).toBe(w.initialBudget);
       }
-      const claimClicks = trail.filter((entry) => entry === "click:Claim reward").length;
+      const claimClicks = trail.filter((entry) => entry.startsWith("click:Claim reward")).length;
       expect(w.probe.calls.claim ?? 0, where).toBeLessThanOrEqual(claimClicks);
       const newlyClaimed = overview.rewards.filter((r) => r.claimed).length - w.rows.filter((r) => r.claimed).length;
       expect(newlyClaimed, where).toBeLessThanOrEqual(1);
     }
-  });
+  }, 30_000);
 });

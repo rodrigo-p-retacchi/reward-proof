@@ -66,9 +66,10 @@ length is the tree depth for `total_leaves`.
 
 ## Attribution
 
-The reward split comes from the history of one LP token (`lpUnit`) between
-`fromSlot` and `toSlot`, both included. A holder is a payment key hash and a
-stake key hash, as in the leaf.
+The reward split comes from the history of one LP token (`lpUnit`) over the
+inclusive slot window `[fromSlot, toSlot]`. A holder is a payment key hash and
+a stake key hash, as in the leaf. Every campaign manifest sets an
+`attributionVersion` (omitted means `1`).
 
 For each transaction that moves the LP token, the off-chain code compares the
 LP each holder puts in with the LP each holder gets back:
@@ -78,16 +79,52 @@ LP each holder puts in with the LP each holder gets back:
 - Any other transfer adds to `transferredOut` for the holders that end with
   less LP than they started with. Nobody is credited for LP they receive.
 
-`net = max(0, minted - burned - transferredOut)` and
-`amount = budget * net / sum(net)`, rounded down. A holder with an amount of
-zero gets no leaf. Leaves are sorted by payment key hash, then stake key hash,
-and indexed from 0. The rounding dust stays in the campaign and goes back to
-the sponsor with the refund.
+The historical deployment with `includeTransfers: false` reads mint and burn
+transactions only. Ordinary transfers do not affect that deployment's split.
+The current campaign includes outgoing transfers.
+
+### Version 1 (`attributionVersion: 1`, net mint)
+
+`net = max(0, minted - burned - transferredOut)` inside `[fromSlot, toSlot]`
+and `amount = budget * net / sum(net)`, rounded down. A holder with an amount
+of zero gets no leaf. Leaves are sorted by payment key hash, then stake key
+hash, and indexed from 0. The rounding dust stays in the campaign and goes back
+to the sponsor with the refund.
 
 Example, from the current preprod campaign with 100 ADA: wallet A mints 600 LP.
 Wallet B mints 400, burns 100 and sends 50 to another wallet. The nets are 600
 and 250, so A gets 70.588235 ADA and B gets 29.411764 ADA. The wallet that
 received the 50 LP gets no credit for it.
+
+### Version 2 (`attributionVersion: 2`, time-weighted)
+
+Version 2 keeps the same anti-gaming rules (only minted LP counts; burns and
+outgoing transfers subtract from the slot they occur; received transfers earn
+nothing) and weights each holder's counted LP balance by the number of slots
+held inside `[fromSlot, toSlot]`:
+
+- Counted balance from events before `fromSlot` carries into `fromSlot`.
+- At each slot `s` in `[fromSlot, toSlot]` with an event, the previous counted
+  balance is multiplied by `s - cursor`, then updated to `max(0, balance + delta)`.
+- After the last event, the remaining counted balance is multiplied by
+  `(toSlot + 1) - cursor`.
+- With a positive `minRewardPerLeaf`, holders whose share rounds below the minimum are dropped from the lowest weight up and their weight is
+  redistributed before final floor division.
+- `amount = budget * weight / sum(weight)`, rounded down (all `bigint`, no
+  floating point). Same leaf sort and indexing as v1; dust stays for the refund.
+
+Worked example (`budget = 100 ADA`, window `[100, 199]`, 100 slots):
+- Wallet A mints `600 LP` at slot `100` and holds until slot `199`:
+  `weight = 600 * 100 = 60,000`.
+- Wallet B mints `600 LP` at slot `198` (1 slot before `toSlot`) and holds
+  through slot `199` (2 slots): `weight = 600 * 2 = 1,200`.
+- Total weight = `61,200`. A receives `100,000,000 * 60,000 / 61,200 =
+  98,039,215` lovelace (`98.04 ADA`); B receives `1,960,784` lovelace (`1.96 ADA`).
+- Without a minimum, a floor-to-zero share produces no leaf. Its fractional
+  entitlement stays in the rounding dust. Dust is strictly less than the
+  number of positive-weight participants before rounding.
+- If both hold from `fromSlot` through `toSlot`, v2 produces the exact same
+  split as v1.
 
 ## Transactions
 
@@ -132,6 +169,65 @@ parameters: the list of signer key hashes and a threshold.
 - The campaign validator is unchanged. A script operator is authorized by a
   withdrawal from that script in the same transaction.
 
+### Sharded campaigns (`sharded_campaign` & `sharded_receipt`)
+
+To remove the single-UTxO throughput bottleneck (1 claim per block), new
+campaigns deploy on `sharded_campaign`:
+
+- **Config UTxO** (holds the campaign NFT `policy_id + campaign_id` and
+  `Config(ConfigState)` datum): stores the sponsor, operator, reward unit,
+  window timings, `shard_count` (1..64, default 16), `total_leaves_cap`,
+  `dispute_bond` (default 5 ADA), `max_disputes` (default 3), open `disputes`,
+  and `phase`.
+- **Shard UTxOs** (each holds `policy_id + blake2b_256(campaign_id || shard_index)`
+  and `Shard(ShardState)` datum): stores a contiguous leaf range
+  `[leaf_start, leaf_end)`, its exact computed min-UTxO `reserve`, its slice of
+  the reward budget, and its local claim bitmap.
+- **Claims (`ClaimShard`):** spend only the shard UTxO that owns `index` and
+  read the Config UTxO as a reference input, enabling up to `N` concurrent
+  claims per block under a single shared Merkle root. `ClaimShard` requires
+  `cfg.disputes == []`, checks the leaf proof against `cfg.phase.root`, sets
+  the local bit `index - shard.leaf_start`, pays the holder tagged with the
+  shard `OutputReference`, and optionally mints a receipt via
+  `sharded_receipt`.
+- **Config-only transitions:** `PublishShardedRoot`, `VetoSharded`,
+  `OpenDispute`, and `ResolveDispute` spend only the Config UTxO and never touch
+  the shards.
+- **Withdraw-zero batch refund (`RefundBatch` + `sharded_campaign.withdraw`):**
+  after `claim_deadline`, each shard/config spend checks only for the presence
+  of the `sharded_campaign` withdrawal credential, while the `withdraw`
+  coordinator validates sponsor authorization, deadline, and token burning once
+  per transaction. Measured on Yaci DevKit and Preprod, all 16 shards plus the
+  Config UTxO close in a single transaction (~12.8 KB, ~3.37M mem, ~1.29B cpu).
+
+### Holder disputes
+
+During the dispute window of a proposed sharded root, any holder included in
+the published Merkle root can open a dispute without relying on the sponsor:
+
+- `OpenDispute`: verifies the holder's Merkle proof, holder signature,
+  `upper <= dispute_end`, a 32-byte `reason_hash`, `len(disputes) < max_disputes`,
+  no duplicate open dispute by the same holder, and locks `dispute_bond`
+  lovelace (default 5 ADA) into the Config UTxO.
+- While `cfg.disputes` is non-empty, `ClaimShard` rejects all claims across
+  every shard.
+- `ResolveDispute` (authorized by the operator / 2-of-3 quorum):
+  - `uphold = True`: removes the dispute, returns `dispute.bond` to the
+    holder's address tagged with the Config `OutputReference`, and transitions
+    `phase` to `Vetoed` so a corrected root can be published.
+  - `uphold = False`: removes the dispute and keeps `dispute.bond` inside the
+    Config UTxO (added to campaign budget); once `disputes == []`, claims
+    unblock.
+
+### Minimum reward per leaf (`minRewardPerLeaf`)
+
+Because Cardano ledger outputs require ~1.5 ADA minimum UTxO (with a receipt),
+new campaigns default `minRewardPerLeaf` to `2_000_000` lovelace (2 ADA). In
+off-chain attribution (`v1` and `v2`), any holder whose raw share is below
+`minRewardPerLeaf` is dropped iteratively and their weight is redistributed
+among remaining eligible holders before floor rounding. Legacy `v1` manifests
+without `minRewardPerLeaf` remain byte-identical.
+
 ## Invariants
 
 1. One campaign NFT per seed. It never leaves the campaign state.
@@ -160,17 +256,17 @@ parameters: the list of signer key hashes and a threshold.
   the leaf amounts add up to `total_amount`. Anyone can recompute the root, and
   the sponsor vetoes a wrong one. After the last veto, the next root stands.
 - A claim pays at most the budget above `reserve`.
-- One campaign UTxO allows one claim per block.
+- One campaign UTxO allows one claim per block on the legacy `campaign`
+  validator; new campaigns on `sharded_campaign` split the budget across `N`
+  contiguous shard UTxOs (default `N = 16`), allowing up to `N` concurrent
+  claims per block while keeping legacy preprod campaigns readable.
 - `total_leaves` is limited to 16384.
-- The bitmap grows with `total_leaves`, and so does the minimum ADA of the
-  campaign output: about 2 ADA for a few leaves, 2.6 ADA for 1000, 4.8 ADA
-  for 5000 and 11.1 ADA for 16384. In an ADA campaign the reserve must cover
-  it. The off-chain code refuses to publish a root when the reserve is too
-  small. If it did, claims would fail, and the sponsor would still get the
-  funds back with the refund after the deadline.
+- On the legacy validator, the bitmap grows with `total_leaves` inside one
+  output; on `sharded_campaign`, each shard stores only its slice bitmap and
+  uses an exact ledger-computed min-UTxO reserve (~1.7–2.0 ADA per shard).
 - A small ADA reward is raised to the minimum ADA of the payout output (about
-  1.5 ADA with a receipt). The campaign releases only the leaf amount; the
-  wallet that submits the claim pays the difference.
+  1.5 ADA with a receipt). Setting `minRewardPerLeaf` (default 2 ADA on new
+  campaigns) folds dust shares into eligible rewards before publishing the root.
 - The chain checks the proof against `total_leaves`, not the count of the
   real tree. A true root published with a wrong `total_leaves` blocks the
   claims. The root check in the frontend compares the leaf count too, so the
@@ -183,12 +279,11 @@ parameters: the list of signer key hashes and a threshold.
   the sponsor must not publish.
 - ADA or tokens sent to the campaign address without the campaign NFT are
   locked forever. They do not affect the campaign.
-- Attribution counts LP mints, burns and outgoing transfers inside the slot
-  window. It does not weigh time: LP minted one slot before `toSlot` counts
-  the same as LP held for the whole window. LP bought second-hand earns
-  nothing, and LP sent to a script, such as a farm, counts as sent away. The
-  split is reproducible from the chain, and the sponsor can veto a root that
-  looks gamed. Time weighting is a next step.
+- Attribution v1 counts net LP mints, burns and outgoing transfers inside the
+  slot window without time-weighting. Attribution v2 (`attributionVersion: 2`)
+  weights counted LP by slots held so minting right before `toSlot` cannot
+  capture a full-window share. In both versions, LP bought second-hand earns
+  nothing and LP sent to a script, such as a farm, counts as sent away.
 - The off-chain code refuses a mint or burn transaction that moves LP through
   a script address, or that moves other LP in the same transaction.
 - A reward leaf holds a key stake credential or none. An address with a
@@ -212,4 +307,5 @@ parameters: the list of signer key hashes and a threshold.
 ## Implementation
 
 `on-chain/validators/campaign.ak`, `on-chain/validators/receipt.ak`,
+`on-chain/validators/sharded_campaign.ak`, `on-chain/validators/sharded_receipt.ak`,
 `on-chain/validators/quorum.ak` and `on-chain/lib/reward_proof/`.

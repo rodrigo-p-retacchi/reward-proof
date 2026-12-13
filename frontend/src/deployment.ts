@@ -1,10 +1,12 @@
-import type { LpEvent, SettingsDeployment } from "reward-proof-off-chain";
+import type { AttributionVersion, LpEvent, SettingsDeployment } from "reward-proof-off-chain";
 
 export type AttributionManifest = {
   lpUnit: string;
   fromSlot: number;
   toSlot: number;
   budget: bigint;
+  attributionVersion?: AttributionVersion;
+  minRewardPerLeaf?: bigint;
   includeTransfers?: boolean;
   events?: LpEvent[];
 };
@@ -18,12 +20,36 @@ export type CampaignEntry = {
   quorum?: QuorumInfo;
 };
 
+export type EvidenceKind = "create" | "publish" | "claim" | "dispute" | "refund";
+
+/** A real preprod transaction that shows one step of the protocol. */
+export type EvidenceTx = {
+  kind: EvidenceKind;
+  label: string;
+  campaignId: string;
+  txHash: string;
+  /** Shard UTxOs the transaction created or closed, when it touches shards. */
+  shards?: number;
+};
+
+export type ScriptSet = {
+  policyId: string;
+  address: string;
+  receiptPolicyId: string;
+  rewardAddress?: string;
+};
+
 export type PreprodDeployment = {
   campaignId: string;
   settings: SettingsDeployment;
   attribution: AttributionManifest;
   quorum?: QuorumInfo;
+  scripts?: {
+    legacy: ScriptSet;
+    sharded: ScriptSet;
+  };
   campaigns?: CampaignEntry[];
+  evidence?: EvidenceTx[];
 };
 
 export const DEPLOYMENT_PATH = "deployments/preprod.json";
@@ -89,11 +115,16 @@ function attribution(value: unknown): AttributionManifest {
   if (manifest.includeTransfers !== undefined && typeof manifest.includeTransfers !== "boolean") {
     fail("attribution.includeTransfers must be a boolean.");
   }
+  if (manifest.attributionVersion !== undefined && manifest.attributionVersion !== 1 && manifest.attributionVersion !== 2) {
+    fail("attribution.attributionVersion must be 1 or 2.");
+  }
   return {
     lpUnit: manifest.lpUnit,
     fromSlot,
     toSlot,
     budget: bigintString(manifest.budget, "attribution.budget"),
+    attributionVersion: manifest.attributionVersion ?? 1,
+    ...(manifest.minRewardPerLeaf === undefined ? {} : { minRewardPerLeaf: bigintString(manifest.minRewardPerLeaf, "attribution.minRewardPerLeaf") }),
     ...(manifest.includeTransfers === undefined ? {} : { includeTransfers: manifest.includeTransfers }),
     ...(manifest.events === undefined ? {} : { events: events(manifest.events) }),
   };
@@ -156,17 +187,69 @@ export function selectCampaignEntry(deployment: PreprodDeployment, campaignId: s
   };
 }
 
+function scriptSet(value: unknown, where: string): ScriptSet {
+  const info = record(value, where);
+  if (typeof info.policyId !== "string" || !HEX_56.test(info.policyId)) fail(`${where}.policyId must be 56 hex characters.`);
+  if (typeof info.address !== "string" || info.address.trim() === "") fail(`${where}.address must be a non-empty string.`);
+  if (typeof info.receiptPolicyId !== "string" || !HEX_56.test(info.receiptPolicyId)) {
+    fail(`${where}.receiptPolicyId must be 56 hex characters.`);
+  }
+  if (info.rewardAddress !== undefined && (typeof info.rewardAddress !== "string" || info.rewardAddress.trim() === "")) {
+    fail(`${where}.rewardAddress must be a non-empty string.`);
+  }
+  return {
+    policyId: info.policyId,
+    address: info.address,
+    receiptPolicyId: info.receiptPolicyId,
+    ...(info.rewardAddress === undefined ? {} : { rewardAddress: info.rewardAddress }),
+  };
+}
+
+const EVIDENCE_KINDS: EvidenceKind[] = ["create", "publish", "claim", "dispute", "refund"];
+
+function evidenceList(value: unknown): EvidenceTx[] {
+  if (!Array.isArray(value)) fail("evidence must be a list.");
+  return value.map((item, i) => {
+    const where = `evidence[${i}]`;
+    const entry = record(item, where);
+    if (!EVIDENCE_KINDS.includes(entry.kind as EvidenceKind)) fail(`${where}.kind must be one of ${EVIDENCE_KINDS.join(", ")}.`);
+    if (typeof entry.label !== "string" || !entry.label.trim()) fail(`${where}.label must be a non-empty string.`);
+    if (typeof entry.campaignId !== "string" || !/^[0-9a-fA-F]{64}$/.test(entry.campaignId)) fail(`${where}.campaignId must be 64 hex characters.`);
+    if (typeof entry.txHash !== "string" || !/^[0-9a-fA-F]{64}$/.test(entry.txHash)) fail(`${where}.txHash must be 64 hex characters.`);
+    if (entry.shards !== undefined && (typeof entry.shards !== "number" || !Number.isInteger(entry.shards) || entry.shards < 1)) {
+      fail(`${where}.shards must be a positive integer.`);
+    }
+    return {
+      ...(entry.shards === undefined ? {} : { shards: entry.shards as number }),
+      kind: entry.kind as EvidenceKind,
+      label: entry.label,
+      campaignId: entry.campaignId.toLowerCase(),
+      txHash: entry.txHash.toLowerCase(),
+    };
+  });
+}
+
 export function parseDeployment(value: unknown): PreprodDeployment {
   const root = record(value, "the file");
   if (typeof root.campaignId !== "string" || !/^[0-9a-fA-F]{64}$/.test(root.campaignId)) {
     fail("campaignId must be 64 hex characters.");
   }
+  const scriptsObj = root.scripts === undefined ? undefined : record(root.scripts, "scripts");
   return {
     campaignId: root.campaignId,
     settings: settings(root.settings),
     attribution: attribution(root.attribution),
     ...(root.quorum === undefined ? {} : { quorum: quorum(root.quorum) }),
+    ...(scriptsObj === undefined
+      ? {}
+      : {
+          scripts: {
+            legacy: scriptSet(scriptsObj.legacy, "scripts.legacy"),
+            sharded: scriptSet(scriptsObj.sharded, "scripts.sharded"),
+          },
+        }),
     ...(root.campaigns === undefined ? {} : { campaigns: campaignEntries(root.campaigns) }),
+    ...(root.evidence === undefined ? {} : { evidence: evidenceList(root.evidence) }),
   };
 }
 

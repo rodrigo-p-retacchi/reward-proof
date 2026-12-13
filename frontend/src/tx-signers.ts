@@ -1,6 +1,9 @@
+import { blake2b } from "@noble/hashes/blake2.js";
+import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
+
 const KEY_HASH_HEX = /^[0-9a-f]{56}$/;
 
-export function requiredSignersFromTxCbor(txCbor: string): string[] {
+function readSigners(txCbor: string, witnesses: boolean): string[] {
   const hex = txCbor.trim().toLowerCase();
   if (hex.length === 0 || hex.length % 2 !== 0 || !/^[0-9a-f]+$/.test(hex)) return [];
   const bytes = new Uint8Array(hex.length / 2);
@@ -90,6 +93,12 @@ export function requiredSignersFromTxCbor(txCbor: string): string[] {
   try {
     const decoded = read();
     if (!Array.isArray(decoded) || !(decoded[0] instanceof Map)) return [];
+    if (witnesses) {
+      const keys = decoded[1] instanceof Map ? decoded[1].get(0) : undefined;
+      if (!Array.isArray(keys)) return [];
+      return keys.flatMap(pair => Array.isArray(pair) && /^[0-9a-f]{64}$/.test(pair[0]) && /^[0-9a-f]{128}$/.test(pair[1])
+        ? [bytesToHex(blake2b(hexToBytes(pair[0]), { dkLen: 28 }))] : []);
+    }
     const signers = decoded[0].get(14);
     if (!Array.isArray(signers)) return [];
     return signers.filter((item): item is string => typeof item === "string" && KEY_HASH_HEX.test(item));
@@ -97,3 +106,6 @@ export function requiredSignersFromTxCbor(txCbor: string): string[] {
     return [];
   }
 }
+
+export const requiredSignersFromTxCbor = (hex: string) => readSigners(hex, false);
+export const witnessSignersFromTxCbor = (hex: string) => readSigners(hex, true);

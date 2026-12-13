@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   --bg: #05080f;
   --surface: #0b1220;
   --surface-2: #101a2e;
@@ -635,6 +636,7 @@ footer {
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
+    animation: none !important;
   }
 }
 
@@ -888,19 +890,662 @@ body {
 
 .campaign-select {
   appearance: none;
-  background: var(--surface);
+  color-scheme: dark;
+  background-color: var(--surface);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5L6 7.5L9 4.5' stroke='%2398a4bb' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
   color: var(--text);
   border: 1px solid var(--border-strong);
   border-radius: 999px;
-  padding: 8px 16px;
+  padding: 8px 36px 8px 16px;
   font: inherit;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  max-width: 100%;
+  max-width: min(360px, 100%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.campaign-select option {
+  background: var(--surface-2);
+  color: var(--text);
 }
 
 .campaign-select:focus-visible {
   outline: 2px solid var(--accent-hover);
   outline-offset: 2px;
+}
+
+.attribution-rule {
+  margin: -8px 0 var(--s3);
+}
+
+.lp-time-cell {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  min-width: 96px;
+}
+
+.lp-bar {
+  display: block;
+  width: 88px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.lp-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--accent), var(--success));
+}
+
+.computed-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--s3) var(--s5);
+  margin-top: var(--s3);
+}
+
+.bar[data-refundable="true"] { background-color: #ab7b24; }
+@media (prefers-reduced-motion: no-preference) {
+  .bar > span { transition: width 260ms ease-out; }
+}
+
+.signer-chip::before { content: "○ "; }
+.signer-chip.signed::before { content: "● "; }
+
+.waiting-line { height: 1.2rem; width: 9rem; border-radius: .25rem; }
+
+.scenario-choices,.scenario-comparison { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr)); gap:var(--s3); }
+.scenario-comparison progress,fieldset input[type=range] { display:block; width:100%; }
+fieldset { min-width:0; margin-block:1rem; border:1px solid currentColor; }
+fieldset label { display:inline-grid; margin:.4rem; }
+fieldset [hidden] { display:none; }
+
+.action-btn {
+  position: relative;
+  overflow: hidden;
+}
+
+.action-btn .action-label {
+  position: relative;
+  z-index: 1;
+}
+
+.action-btn .action-meter {
+  position: absolute;
+  inset: 0;
+  width: calc(var(--progress, 0) * 100%);
+  background: rgba(255, 255, 255, 0.16);
+  pointer-events: none;
+  transition: width 220ms ease-out;
+}
+
+.action-btn[data-stage="reading"] .action-meter,
+.action-btn[data-stage="signing"] .action-meter,
+.action-btn[data-stage="submitting"] .action-meter {
+  width: 35%;
+  animation: action-sweep 1.4s ease-in-out infinite;
+}
+
+.action-btn[data-stage="done"] {
+  border-color: var(--success);
+}
+
+.action-btn[data-stage="done"] .action-meter {
+  background: rgba(52, 211, 153, 0.2);
+}
+
+.action-btn[data-stage="failed"] {
+  border-color: var(--danger);
+}
+
+@keyframes action-sweep {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(310%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .action-btn .action-meter {
+    transition: none !important;
+    animation: none !important;
+  }
+  .action-btn[data-stage="reading"] .action-meter,
+  .action-btn[data-stage="signing"] .action-meter,
+  .action-btn[data-stage="submitting"] .action-meter {
+    width: 100%;
+    transform: none;
+    opacity: 0.12;
+  }
+}
+
+.cosigner-wrap {
+  margin-bottom: var(--s3);
+}
+
+.cosigner-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s4);
+  margin-top: var(--s2);
+}
+
+.cosigner-option {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.pending-banner {
+  margin-bottom: var(--s4);
+  display: grid;
+  gap: var(--s3);
+}
+
+.pending-deploy-item {
+  display: grid;
+  gap: var(--s2);
+}
+
+.pending-deploy-head,
+.pending-deploy-cmd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+}
+
+.deploy-cmd {
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.deploy-dialog {
+  width: min(640px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+}
+
+.deploy-head,
+.deploy-wallet-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  margin-bottom: var(--s3);
+}
+
+.deploy-head h2 {
+  margin: 0;
+}
+
+.deploy-warning {
+  margin: 0 0 var(--s3);
+  padding: var(--s3);
+  border-radius: var(--radius-sm);
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: 13px;
+}
+
+.deploy-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin-bottom: var(--s3);
+}
+
+.deploy-terms {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--s3);
+}
+
+.deploy-dialog .field,
+.deploy-dialog input,
+.deploy-dialog select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.deploy-terms .deploy-field {
+  margin-bottom: 0;
+}
+
+.deploy-signers {
+  display: grid;
+  gap: var(--s2);
+  margin: var(--s2) 0;
+}
+
+.deploy-signer-row {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+}
+
+.deploy-errors {
+  margin: var(--s3) 0;
+  padding: var(--s3) var(--s4);
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+  color: #fecaca;
+  font-size: 13px;
+}
+
+.deploy-waiting {
+  margin: 0 0 var(--s2);
+  font-weight: 600;
+}
+
+/* --- Campaign card layout (35) ------------------------------------------ */
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Phase timeline across the top, amount on the left, deadlines on the right. */
+.stats {
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--s5) var(--s6);
+}
+
+.stats-phase {
+  grid-column: 1 / -1;
+}
+
+.stats-phase .steps {
+  margin: 0;
+}
+
+.stats-amount {
+  min-width: 0;
+}
+
+.timers,
+.timer {
+  min-width: 0;
+}
+
+.timer {
+  overflow-wrap: anywhere;
+}
+
+.timer .label + .value {
+  margin-top: var(--s1);
+}
+
+.signer-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin-top: var(--s2);
+  align-items: center;
+}
+
+/* Freshness and Refresh sit together under the hero actions. */
+.freshness-row {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s3);
+  margin-top: var(--s4);
+}
+
+.freshness-row .label:empty {
+  display: none;
+}
+
+/* Short hash with copy (and an explorer link when there is a page for it). */
+.hash-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+.hash-chip .hash {
+  word-break: normal;
+  white-space: nowrap;
+}
+
+.chip-copy {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  padding: 0 var(--s2);
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.chip-copy:hover {
+  color: var(--text);
+  border-color: var(--text);
+}
+
+.chip-copy:focus-visible {
+  outline: 2px solid var(--accent-hover);
+  outline-offset: 2px;
+}
+
+@media (max-width: 860px) {
+  .stats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .timers {
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  }
+}
+
+.timer .value {
+  font-family: var(--font);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+@media (max-width: 560px) {
+  .stats-phase .steps {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    overflow: visible;
+    gap: var(--s1);
+  }
+  .stats-phase .step {
+    font-size: 12px;
+    line-height: 1.3;
+  }
+}
+
+.stats {
+  margin-bottom: var(--s5);
+}
+
+/* Claimed / unclaimed / refundable as three small tiles under the bar. */
+.budget-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s2);
+  margin: var(--s4) 0 0;
+}
+
+.budget-tile {
+  min-width: 0;
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.budget-tile dd {
+  margin: var(--s1) 0 0;
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Holder addresses stay on one line; the table scrolls inside its card. */
+td a.hash {
+  white-space: nowrap;
+  word-break: normal;
+}
+
+/* Text values that contain numbers: sans with aligned digits, not mono. */
+.num-text {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Sentence-case table headers, like the rest of the interface. */
+th {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.shard-info {
+  margin-top: var(--s1);
+}
+
+.dispute-open-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  margin-top: var(--s4);
+  padding-top: var(--s3);
+  border-top: 1px solid var(--border);
+}
+
+.dispute-field {
+  width: 100%;
+  padding: 10px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+}
+
+.dispute-list {
+  list-style: none;
+  margin: var(--s3) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+
+.dispute-item {
+  padding: var(--s3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.02);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+
+.dispute-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--s2);
+}
+
+/* Small way back to the overview from inside the app. */
+.overview-link {
+  color: var(--muted);
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.overview-link:hover,
+.overview-link:focus-visible {
+  color: var(--text);
+}
+
+/* Header links stay on one line; on phones they move under the brand and wallet button. */
+.topbar > a:not(.btn) {
+  white-space: nowrap;
+}
+
+@media (max-width: 560px) {
+  .topbar {
+    flex-wrap: wrap;
+    row-gap: var(--s2);
+  }
+
+  .topbar > a:not(.btn) {
+    order: 3;
+    font-size: 14px;
+  }
+
+  .topbar > .overview-link {
+    margin-right: var(--s3);
+  }
+}
+
+/* Campaign page: the name of the campaign is the headline. */
+.campaign-hero h1.campaign-title {
+  max-width: 22ch;
+  font-size: clamp(32px, 5vw, 52px);
+}
+
+/* Technical proof, closed by default and still easy to find. */
+.tech-sections {
+  display: grid;
+  gap: var(--s3);
+  margin-top: var(--s6);
+}
+
+.tech-section {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.tech-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "title mark" "line mark";
+  column-gap: var(--s4);
+  row-gap: var(--s1);
+  padding: var(--s4) var(--s5);
+  cursor: pointer;
+  list-style: none;
+}
+
+.tech-summary::-webkit-details-marker {
+  display: none;
+}
+
+.tech-summary::after {
+  content: "+";
+  grid-area: mark;
+  align-self: center;
+  color: var(--muted);
+  font-size: 22px;
+  line-height: 1;
+}
+
+.tech-section[open] > .tech-summary::after {
+  content: "−";
+}
+
+.tech-summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.tech-title {
+  grid-area: title;
+  font-weight: 700;
+  font-size: 17px;
+}
+
+.tech-line {
+  grid-area: line;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.tech-body {
+  display: grid;
+  gap: var(--s4);
+  padding: 0 var(--s5) var(--s5);
+  min-width: 0;
+}
+
+.tech-body > .card {
+  margin: 0;
+}
+
+.kv-list {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--s2) var(--s4);
+  margin: 0;
+}
+
+.kv-list dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 560px) {
+  .tech-summary {
+    padding: var(--s4);
+  }
+
+  .tech-body {
+    padding: 0 var(--s3) var(--s4);
+  }
+
+  .kv-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.tech-intro h2 {
+  margin: 0 0 var(--s1);
+  font-size: 22px;
+  letter-spacing: -0.01em;
+}
+
+.tech-intro {
+  margin-bottom: var(--s2);
+}
+
+/* Every control shows where the keyboard is, even ones without their own focus style. */
+:where(button, summary, select, input, textarea, a, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
 }

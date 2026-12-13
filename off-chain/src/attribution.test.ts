@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { attribute, attributeBreakdown, type Holder, type LpEvent } from "./attribution.js";
+import { treeFor } from "./campaign.js";
 
 const NO_STAKE = "0".repeat(56);
 const A = "a".repeat(56);
@@ -250,5 +251,174 @@ describe("attribute", () => {
       { pkh: C, skh: NO_STAKE, minted: 400n, burned: 100n, transferredOut: 0n, transferredIn: 50n, net: 300n, amount: 300n, eligible: true },
       { pkh: B, skh: NO_STAKE, minted: 1000n, burned: 0n, transferredOut: 1000n, transferredIn: 0n, net: 0n, amount: 0n, eligible: false },
     ]);
+  });
+
+  it("pins the current preprod campaign root under v1 (default and explicit)", () => {
+    const preprodEvents: LpEvent[] = [
+      {
+        txHash: "1fb61afbdf5ae2bbe0144292e3b52c65996100c3851b17c6e15e0464ceb498ae",
+        slot: 141340404,
+        mints: [
+          {
+            pkh: "7ac74c037c2d770bccc9c62a7f8aac7dfe299b22f1a9a335242cb0d5",
+            skh: "0c3d4f200c94a37ffc0dbb002b22f36af5f7a7453f56c520fbfead16",
+            qty: 600n,
+          },
+          {
+            pkh: "a24cdb1b05a9da1d68456287adeec933316a853928212334899bfa44",
+            skh: "dcd4ffb1abcbda90123c34c3628e2bb244ad96f7ef8935628ca67f89",
+            qty: 400n,
+          },
+        ],
+        burns: [],
+      },
+      {
+        txHash: "504ebef8e466580ef5bad450044aa1ef36e71ab771b255cc7d5002b1ba6d3a2b",
+        slot: 141340429,
+        mints: [],
+        burns: [],
+        transfersOut: [
+          {
+            pkh: "a24cdb1b05a9da1d68456287adeec933316a853928212334899bfa44",
+            skh: "dcd4ffb1abcbda90123c34c3628e2bb244ad96f7ef8935628ca67f89",
+            qty: 50n,
+          },
+        ],
+        transfersIn: [
+          {
+            pkh: "7ac74c037c2d770bccc9c62a7f8aac7dfe299b22f1a9a335242cb0d5",
+            skh: "0c3d4f200c94a37ffc0dbb002b22f36af5f7a7453f56c520fbfead16",
+            qty: 50n,
+          },
+        ],
+      },
+      {
+        txHash: "e173d90183e82359ef907cc9a47d139e0498f5f4921786297abef08c2f2aa3ca",
+        slot: 141340445,
+        mints: [],
+        burns: [
+          {
+            pkh: "a24cdb1b05a9da1d68456287adeec933316a853928212334899bfa44",
+            skh: "dcd4ffb1abcbda90123c34c3628e2bb244ad96f7ef8935628ca67f89",
+            qty: 100n,
+          },
+        ],
+      },
+    ];
+    const expectedRoot = "4e8277cf0de8aeb6af77b32a7f73301b18cfbf87eb130ddd29d59e651421cc32";
+    const defaultLeaves = attribute(preprodEvents, { budget: 100_000_000n, fromSlot: 0, toSlot: 141340450 });
+    const v1Leaves = attribute(preprodEvents, { budget: 100_000_000n, fromSlot: 0, toSlot: 141340450, version: 1 });
+    expect(defaultLeaves).toEqual(v1Leaves);
+    expect(defaultLeaves.map((l) => l.amount)).toEqual([70_588_235n, 29_411_764n]);
+    expect(treeFor(defaultLeaves).root).toBe(expectedRoot);
+  });
+});
+
+describe("attribute v2 (time-weighted)", () => {
+  it("gives a holder who mints 1 slot before toSlot about 1/N of a full-window holder", () => {
+    const events = [
+      event(100, [holder(A, 100n)]),
+      event(1098, [holder(B, 100n)]),
+    ];
+    const leaves = attribute(events, { budget: 1_000_000n, fromSlot: 100, toSlot: 1099, version: 2 });
+    const a = leaves.find((l) => l.pkh === A)!.amount;
+    const b = leaves.find((l) => l.pkh === B)!.amount;
+    expect(a).toBe(998_003n);
+    expect(b).toBe(1_996n);
+    expect(b * 500n).toBeLessThanOrEqual(a);
+  });
+
+  it("reproduces the 100 ADA worked example in the protocol specification", () => {
+    expect(attribute([event(100,[holder(A,600n)]),event(198,[holder(B,600n)])],
+      {budget:100_000_000n,fromSlot:100,toSlot:199,version:2}).map(l=>l.amount)).toEqual([98_039_215n,1_960_784n]);
+  });
+
+  it("pays the same for the same LP and duration regardless of start slot", () => {
+    const events = [
+      event(110, [holder(A, 50n)]),
+      event(140, [], [holder(A, 50n)]),
+      event(160, [holder(B, 50n)]),
+      event(190, [], [holder(B, 50n)]),
+    ];
+    const leaves = attribute(events, { budget: 1_000_000n, fromSlot: 100, toSlot: 200, version: 2 });
+    expect(leaves).toEqual([
+      { index: 0, pkh: A, skh: NO_STAKE, amount: 500_000n },
+      { index: 1, pkh: B, skh: NO_STAKE, amount: 500_000n },
+    ]);
+  });
+
+  it("blocks mint-transfer-burn inside the window from earning more than holding", () => {
+    const events: LpEvent[] = [
+      event(100, [holder(A, 100n), holder(B, 100n)]),
+      { txHash: "tx-t1", slot: 120, mints: [], burns: [], transfersOut: [holder(B, 100n)], transfersIn: [holder(C, 100n)] },
+      event(130, [], [holder(C, 100n)]),
+    ];
+    const rows = attributeBreakdown(events, { budget: 1_200_000n, fromSlot: 100, toSlot: 199, version: 2 });
+    const rowA = rows.find((r) => r.pkh === A)!;
+    const rowB = rows.find((r) => r.pkh === B)!;
+    const rowC = rows.find((r) => r.pkh === C)!;
+    expect(rowA.weight).toBe(10_000n);
+    expect(rowB.weight).toBe(2_000n);
+    expect(rowC.weight).toBe(0n);
+    expect(rowB.amount).toBeLessThan(rowA.amount);
+    expect(rowC.amount).toBe(0n);
+    expect(rowC.eligible).toBe(false);
+  });
+
+  it("counts balance minted before fromSlot starting at fromSlot", () => {
+    const events = [
+      event(10, [holder(A, 100n)]),
+      event(100, [holder(B, 100n)]),
+    ];
+    const rows = attributeBreakdown(events, { budget: 1_000n, fromSlot: 100, toSlot: 199, version: 2 });
+    expect(rows.map((r) => [r.pkh, r.slotsHeld, r.weight, r.amount])).toEqual([
+      [A, 100n, 10_000n, 500n],
+      [B, 100n, 10_000n, 500n],
+    ]);
+  });
+
+  it("keeps sum(amounts) <= budget and dust < number of leaves", () => {
+    const events = [
+      event(100, [holder(A, 333n), holder(B, 777n), holder(C, 111n)]),
+      event(140, [], [holder(B, 200n)]),
+      event(170, [holder(C, 50n)]),
+    ];
+    const budget = 100_000_001n;
+    const leaves = attribute(events, { budget, fromSlot: 100, toSlot: 250, version: 2 });
+    const sum = leaves.reduce((acc, leaf) => acc + leaf.amount, 0n);
+    expect(sum).toBeLessThanOrEqual(budget);
+    expect(budget - sum).toBeLessThan(BigInt(leaves.length));
+  });
+
+  it("matches v1 when every holder holds from fromSlot to toSlot", () => {
+    const events = [event(100, [holder(A, 600n), holder(B, 250n), holder(C, 150n)])];
+    const opts = { budget: 100_000_000n, fromSlot: 100, toSlot: 500 };
+    const v1 = attribute(events, { ...opts, version: 1 });
+    const v2 = attribute(events, { ...opts, version: 2 });
+    expect(v2).toEqual(v1);
+  });
+
+  it("uses the original denominator for floor-to-zero shares without a minimum", () => {
+    const events = [event(1, [holder(A, 9n), holder(B, 1n)])];
+    expect(attribute(events, { fromSlot:1, toSlot:1, budget:2n, version:2 }).map(x => x.amount)).toEqual([1n]);
+  });
+
+  it("drops leaves below minRewardPerLeaf and redistributes before rounding", () => {
+    const events = [
+      event(100, [holder(A, 600n), holder(B, 390n), holder(C, 10n)]),
+    ];
+    const leaves = attribute(events, {
+      budget: 100_000n,
+      fromSlot: 100,
+      toSlot: 199,
+      version: 2,
+      minRewardPerLeaf: 2_000n,
+    });
+    expect(leaves.map((l) => l.pkh)).toEqual([A, B]);
+    const sum = leaves.reduce((acc, leaf) => acc + leaf.amount, 0n);
+    expect(sum).toBeLessThanOrEqual(100_000n);
+    expect(100_000n - sum).toBeLessThan(BigInt(leaves.length));
+    expect(leaves[0]!.amount).toBe((100_000n * 600n) / 990n);
+    expect(leaves[1]!.amount).toBe((100_000n * 390n) / 990n);
   });
 });

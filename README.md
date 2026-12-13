@@ -2,6 +2,8 @@
 
 Incentive campaigns on Cardano where every payout can be checked. A sponsor funds a budget. An operator publishes the Merkle root of the reward split. The sponsor can veto the root during a dispute window. After the window, each user claims their reward with a proof. After the deadline, the sponsor takes back what is left. See [`PITCH.md`](PITCH.md) for the product case and [`spec/reward-proof.md`](spec/reward-proof.md) for the protocol.
 
+**Try it:** [reward-proof.rpr-site.workers.dev](https://reward-proof.rpr-site.workers.dev). You can check a live campaign's split and try the Scenario lab without a wallet. To create a campaign, use a Cardano wallet such as Lace or Eternl on preprod (Cardano's public test network). Everything there uses test ADA with no real value.
+
 ## How a campaign moves
 
 ```mermaid
@@ -22,13 +24,18 @@ The operator can be one key or a quorum, for example 2 of 3 signers. A quorum ne
 
 | Item | Value |
 |---|---|
-| Campaign script address | `addr_test1wrp753yrfqe73rf92cmx2eyzjx4xhl29mandwxzqr3u5rzg6v4a5a` |
-| Campaign policy id (= script hash) | `c3ea44834833e88d25563665648291aa6bfd45df66d718401c794189` |
+| **Sharded campaign script address (v2 / new campaigns)** | `addr_test1wpzvj4rc0zuze4epudgkwj4luwef0vm696fvuf4ttat3d0q6dxshc` |
+| **Sharded campaign policy id (= script hash)** | `44c9547878b82cd721e351674abfe3b297b37a2e92ce26ab5f5716bc` |
+| **Sharded refund coordinator reward address** | `stake_test17pzvj4rc0zuze4epudgkwj4luwef0vm696fvuf4ttat3d0q69cgqj` |
+| **Sharded receipt policy id** | `ca5c8c8f3346726452ddccc9643aac045405c38b5129f75c4cab7d36` |
+| **Active 16-shard campaign id (v2 time-weighted, 2-of-3 quorum)** | `9463c1a82e08eb2bd61041311cd24b2bf1fa27f61191aa1e628fec0d84fc29e3` |
+| Legacy campaign script address (v1 / existing campaigns) | `addr_test1wrp753yrfqe73rf92cmx2eyzjx4xhl29mandwxzqr3u5rzg6v4a5a` |
+| Legacy campaign policy id (= script hash) | `c3ea44834833e88d25563665648291aa6bfd45df66d718401c794189` |
+| Legacy receipt policy id | `807fd8864d0517b22178a75fa2350af0d7794a91fa053eff1bfe7b24` |
+| Legacy active campaign id (2-of-3 quorum) | `6df71a2d52e648ac4075871fa1443f302da1241b3a23fbeb4bfe40cfc1d3cc6d` |
 | Settings address | `addr_test1wq2cutg8x750wpdhgsce52xh8jyjz6ngv9dautuasrhvnvc4pt5cq` |
 | Settings NFT policy id | `158e2d0737a8f705b744319a28d73c89216a68615bde2f9d80eec9b3` |
-| Current campaign id (operator is a 2 of 3 quorum) | `6df71a2d52e648ac4075871fa1443f302da1241b3a23fbeb4bfe40cfc1d3cc6d` |
 | Quorum script hash | `1913bfc74815fc6940f864173171f3acbac268789af01284492bf03d` |
-| Receipt policy id | `807fd8864d0517b22178a75fa2350af0d7794a91fa053eff1bfe7b24` |
 | First demo campaign id (previous validator) | `038c317a44b5c04ce7b69c8c48be5f6ca4060922dc0e7f479b9b736476c2a97f` |
 | Demo LP token (unit) | `66e79db2f7348df706229a3d033c8eb06992ecd9c2919b7539dcbef34c5044454d4f` |
 
@@ -84,23 +91,56 @@ An earlier quorum campaign (`ff064fd2…`) ran both claims on the current valida
 
 The current campaign (`6df71a2d…`), which the frontend points to, exercises the full lifecycle on the same validator with outgoing LP transfer deduction enabled (wallet A: 600 net LP → 70.588235 ADA; wallet B: 400 minted − 100 burned − 50 transferred out = 250 net LP → 29.411764 ADA):
 
-| Step | Transaction |
-|---|---|
-| Create campaign with 2 of 3 quorum operator (100 ADA) | [`e3731724…`](https://preprod.cardanoscan.io/transaction/e37317248578c15c58dd81a6da9c7f1a941927f80887ee11b7a1b3d285ea59c9) |
-| Publish a wrong root with two quorum approvals | [`cfc299f1…`](https://preprod.cardanoscan.io/transaction/cfc299f18f375ac53ee191f2b504fdc732794c3a4b074acf283fb21a7dea2c0a) |
-| Sponsor vetoes the wrong root (1/2) | [`324aa7fb…`](https://preprod.cardanoscan.io/transaction/324aa7fb720b3a10a001938f7a6f979848d517cf55cb7e4314e4ee801dc1cc33) |
-| Publish the right root with two quorum approvals | [`448c2999…`](https://preprod.cardanoscan.io/transaction/448c299997d3eb9c9ae1d5b1fa4fe6e4d8fc4372d1970012cdb8118f93f0ca17) |
-| Claim 29.411764 ADA with a receipt | [`f9171501…`](https://preprod.cardanoscan.io/transaction/f917150168ab45009619236809a8d50b5a1e9da27b663396d9ce9da2a5fb7c81) |
+### Preprod evidence
 
-70.588235 ADA remains open to claim for wallet A. The sponsor can take back what is left and the 12 ADA reserve after the claim deadline (2026-12-19 16:01 UTC).
+- Campaign created and funded (100 ADA, 2-of-3 quorum operator): [`e37317248578c15c58dd81a6da9c7f1a941927f80887ee11b7a1b3d285ea59c9`](https://preprod.cardanoscan.io/transaction/e37317248578c15c58dd81a6da9c7f1a941927f80887ee11b7a1b3d285ea59c9)
+- Wrong root published (2-of-3 quorum): [`cfc299f18f375ac53ee191f2b504fdc732794c3a4b074acf283fb21a7dea2c0a`](https://preprod.cardanoscan.io/transaction/cfc299f18f375ac53ee191f2b504fdc732794c3a4b074acf283fb21a7dea2c0a)
+- Sponsor vetoed the wrong root (1/2): [`324aa7fb720b3a10a001938f7a6f979848d517cf55cb7e4314e4ee801dc1cc33`](https://preprod.cardanoscan.io/transaction/324aa7fb720b3a10a001938f7a6f979848d517cf55cb7e4314e4ee801dc1cc33)
+- Root published (`448c2999…`): [`448c299997d3eb9c9ae1d5b1fa4fe6e4d8fc4372d1970012cdb8118f93f0ca17`](https://preprod.cardanoscan.io/transaction/448c299997d3eb9c9ae1d5b1fa4fe6e4d8fc4372d1970012cdb8118f93f0ca17) — 2-of-3: S1 and S2 signed, S3 did not. Witness keys: S1 (`a24cdb…fa44`) and S2 (`136ef1…1964`). The third roster member is S3 (`433244…9135`). Check the transaction's witnesses on Cardanoscan.
+- Claim 29.411764 ADA with a receipt: [`f917150168ab45009619236809a8d50b5a1e9da27b663396d9ce9da2a5fb7c81`](https://preprod.cardanoscan.io/transaction/f917150168ab45009619236809a8d50b5a1e9da27b663396d9ce9da2a5fb7c81)
+- Rejected double claim. On Cardano a script-rejected transaction never enters a block, so it has no on-chain hash; it is verified by `claim_rejects_double_claim` in `on-chain/lib/reward_proof/campaign.test.ak`, `claim_shard_rejects_double_claim` in `on-chain/lib/reward_proof/sharded.test.ak`, and the Yaci DevKit end-to-end tests in `off-chain/src/contract.integration.test.ts` and `off-chain/src/sharded.integration.test.ts`.
+
+70.588235 ADA remains open to claim for wallet A on legacy campaign `6df71a2d…`.
+
+### Sharded campaign preprod evidence (`44c95478…`, 16 shards, v2 time-weighted, holder disputes)
+
+Active 16-shard campaign `9463c1a82e08eb2bd61041311cd24b2bf1fa27f61191aa1e628fec0d84fc29e3` (`attributionVersion: 2`, `minRewardPerLeaf: 2 ADA`, 2-of-3 quorum operator, `5 ADA` dispute bond, `maxDisputes: 3`):
+
+- Register withdraw-zero refund coordinator stake credential: [`add53008…`](https://preprod.cardanoscan.io/transaction/add53008bb1a7f0d09c87a6554907db039a6c485c3d8ac0cfe1897bc35df1b2f)
+- Create 16-shard campaign (100 ADA, 1 Config + 16 Shard UTxOs): [`7073b1ac…`](https://preprod.cardanoscan.io/transaction/7073b1ac3d75fdb372efe2f904c3dcfa3aeef18afb0ba83a66e03992dbb64ae5)
+- Publish root #1 (Config only, 2-of-3 quorum S1 + S2): [`c75b0acf…`](https://preprod.cardanoscan.io/transaction/c75b0acf187a797dcdb9e5c52053dfd79ff619b03baf7986a061908b27e9ba01)
+- Holder opens dispute (locks 5 ADA bond + reason hash, blocks claims): [`41833401…`](https://preprod.cardanoscan.io/transaction/41833401624f0bcde1cca8e0f221523af4281c9cf6922c04817ed1aa0e4679e4)
+- Quorum upholds dispute (returns 5 ADA bond to holder, sets phase `Vetoed`, S1 + S2): [`edc9c8a9…`](https://preprod.cardanoscan.io/transaction/edc9c8a963e425c7c0819b7e5aea4a2efa34b5411d474006e629e2c31f999727)
+- Republish root #2 (Config only, 2-of-3 quorum S1 + S2): [`55439c47…`](https://preprod.cardanoscan.io/transaction/55439c4712cc3166edcbc087f39b5483be045eb043718709cdc9730ed486215e)
+- Claim from shard #1 (leaf 1, Config as reference input, mints `sharded_receipt`): [`404aa591…`](https://preprod.cardanoscan.io/transaction/404aa5910621a72248d0b371ddd8076aac17d5a6454f540914a00902e3c0a312)
+
+Withdraw-zero 16-shard batch refund proof on short-deadline campaign `a6c9a48289399063a37ca7a881468a27c15ac44fa22503fb342a66b59e1b80c3`:
+
+- Create 16-shard campaign (20 ADA): [`e6ff5dab…`](https://preprod.cardanoscan.io/transaction/e6ff5dab2278e998a0a7f657d17d4fd7aa1d9aa3d1ee2b83253146de0b8c3cd6)
+- Batch refund (all 16 shards + Config closed in one withdraw-zero transaction): [`3ad07e40…`](https://preprod.cardanoscan.io/transaction/3ad07e406d7243f807a561a18271017c6f974dcd3163773a3728508df9094105)
+
+### Measured ExUnits and transaction sizes (`sharded_campaign`, 16 shards)
+
+Measured on Cardano preprod and Yaci DevKit (`off-chain/src/sharded.integration.test.ts`):
+
+| Operation | Tx size (bytes) | ExUnits mem | ExUnits CPU | Fee (ADA) |
+|---|---:|---:|---:|---:|
+| `create` (16 shards + Config) | 15,326 | 3,055,176 | 1,074,320,980 | 1.083 |
+| `publishRoot` (2-of-3 quorum, Config only) | 12,858 | 417,133 | 141,578,100 | 0.755 |
+| `veto` (sponsor, Config only — devnet) | 11,543 | 212,697 | 75,726,475 | 0.681 |
+| `openDispute` (5 ADA bond + Merkle proof) | 12,288 | 297,200 | 106,169,732 | 0.721 |
+| `resolveDispute` (uphold, 2-of-3 quorum) | 12,880 | 379,690 | 126,044,460 | 0.753 |
+| `resolveDispute` (reject, 2-of-3 quorum — devnet) | 12,365 | 340,710 | 113,536,983 | 0.727 |
+| `claim` (1 shard + Config ref + receipt) | 14,090 | 601,795 | 208,664,429 | 0.825 |
+| `refundBatch` (16 shards + Config, withdraw-zero) | 12,837 | 3,352,065 | 1,283,292,926 | 1.006 |
 
 ## Security properties
 
-- **Double satisfaction:** each claim payout must carry the spent campaign input's `OutputReference` as an inline datum (`on-chain/lib/reward_proof/campaign.ak`), so two campaigns cannot share one payout output.
+- **Double satisfaction:** each claim payout must carry the spent campaign input's `OutputReference` as an inline datum (`on-chain/lib/reward_proof/campaign.ak`, tested by `claim_rejects_payment_tagged_for_other_input`).
 - **No double claims:** each claimed leaf sets its bit in an on-chain bitmap stored in the campaign datum and mints a unique receipt token (`on-chain/lib/reward_proof/receipt.ak`).
 - **No single-key root publishing:** a campaign operator can be a 2-of-3 quorum withdraw-zero script (`on-chain/lib/reward_proof/quorum.ak`), and the sponsor can veto any wrong root during the dispute window before claims open.
-- **Pause cannot freeze funds:** the protocol Settings pause flag blocks new campaign creation only; existing claims, vetoes and refunds remain open.
-- **API keys stay off the client:** `BLOCKFROST_PROJECT_ID` is injected server-side by the Vite dev proxy or Cloudflare Worker and never bundled into browser JS (verified by `frontend/src/bundle.secret.test.ts`).
+- **Pause cannot freeze funds:** the protocol Settings pause flag (`@contracts-library/meshjs`) blocks new campaign creation only; existing claims, vetoes and refunds remain open.
+- **API keys stay off the client:** `BLOCKFROST_PROJECT_ID` is injected server-side by the Vite dev proxy or Cloudflare Worker (`frontend/worker.ts`) and never bundled into browser JS (verified by `frontend/src/bundle.secret.test.ts`).
 
 ## Architecture
 
@@ -194,6 +234,7 @@ To rebuild the Aiken parity cases, run `npx tsx scripts/gen-merkle-parity.ts` fr
 
 - The Merkle root is the only thing the operator publishes. Anyone can recompute it from the attribution data, so the sponsor can check it before it becomes final.
 - LP a minter sends away is subtracted from their balance, and the receiver gets no credit for it. This blocks the mint, transfer, burn trick while keeping second-hand purchases at zero.
+- Versioned attribution (`attributionVersion: 2`) adds time-weighted LP-slot scoring to remove "mint just before the cut" gaming, while existing v1 campaigns remain verifiable with byte-identical roots.
 - Claims need no signature. Anyone can submit a claim, and the payment always goes to the address in the leaf.
 - The bitmap in the datum stops a second claim of the same leaf.
 - The operator can be a quorum. It is a stake script that checks that at least `threshold` of its signers are in the required signers of the transaction. The campaign accepts it because a script operator is authorized by a withdrawal from that script. No change to the campaign validator was needed.

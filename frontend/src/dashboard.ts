@@ -1340,7 +1340,8 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
       return;
     }
     if (!overview) {
-      show("Loading campaign…", null, () => undefined, true);
+      if (state.loadError) show("Try again", null, () => void loadOverview(), false);
+      else show("Loading campaign…", null, () => undefined, true);
       return;
     }
     if (!claimButton.hidden && (!claimButton.disabled || claimAction.isBusy())) {

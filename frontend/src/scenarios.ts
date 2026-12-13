@@ -1,3 +1,4 @@
+import { restoreScenario, scenarioHash } from "./scenario-url.js";
 import { timeline } from "./scenario-timeline.js";
 import { builder } from "./scenario-builder.js";
 import { el } from "./dom.js";
@@ -17,8 +18,13 @@ export function mountScenarios(app: HTMLElement) {
   tour.append(dismiss);
   if(localStorage.getItem("scenario-tour")!=="seen")page.insertBefore(tour,choices);
   app.replaceChildren(page);
-  let active:Preset="late";
-  let scenario=example(active);
+  const restored=restoreScenario(location.hash);
+  let active:Preset=restored.id;
+  let scenario=restored.model;
+  let step=restored.step;
+  const share=el("button",{className:"btn secondary small",textContent:"Copy scenario link"});
+  share.onclick=()=>{void navigator.clipboard.writeText(location.href).then(()=>share.textContent="Link copied",()=>share.textContent="Copy the address bar link");};
+  page.insertBefore(share,choices);
   let playback: ReturnType<typeof timeline> | undefined;
   function render() {
     playback?.stop();
@@ -32,7 +38,7 @@ export function mountScenarios(app: HTMLElement) {
         el("p",{className:"hash",textContent:tree?.root ?? "No eligible rewards. Add a mint or choose the late-minter preset."}),
         ...leaves.map(leaf=>el("div",{},[el("span",{textContent:`Holder ${Number(BigInt("0x"+leaf.pkh))}: ${formatAda(leaf.amount)} ADA`}),el("progress",{max:scenario.budget,value:Number(leaf.amount),ariaLabel:"Budget share"})]))]));
     }
-    playback=timeline(steps);
+    playback=timeline(steps,step,index=>{step=index;history.replaceState(null,"",scenarioHash(active,scenario,step));});
     output.prepend(playback.panel);
     output.append(el("p",{textContent:`${steps.length-1} steps · ${steps.filter(s=>!s.passed).length} rejected`}));
   }
@@ -42,7 +48,7 @@ export function mountScenarios(app: HTMLElement) {
   }
   for (const [key,goal] of Object.entries(presets)) {
     const button=el("button",{className:"btn secondary",textContent:key});
-    button.onclick=()=>{active=key as Preset;scenario=example(active);setup();};
+    button.onclick=()=>{active=key as Preset;scenario=example(active);step=0;setup();};
     choices.append(el("div",{},[button,el("p",{textContent:goal})]));
   }
   setup();

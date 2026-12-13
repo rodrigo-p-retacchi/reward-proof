@@ -2,6 +2,7 @@ import type { UTxO } from "@meshsdk/core";
 import { describe, expect, it } from "vitest";
 import { attribute, treeFor, type CampaignDatum } from "reward-proof-off-chain";
 import {
+  latestPublication,
   cachedTransactionReads,
   attributedLeaves,
   ChainCampaignClient,
@@ -241,4 +242,11 @@ it("shares concurrent transaction IO and retries a failed read", async () => {
   await expect(reads.get(path)).rejects.toThrow("offline");
   await Promise.all([reads.get(path), reads.get(path)]);
   expect(calls).toBe(2);
+});
+
+it("does not reuse signatures from an earlier publication", () => {
+  const rows = [{txHash:"a", root:"r", label:"Root published", time:1, signers:["s"]},
+    {txHash:"b", root:"r", label:"Root published", time:2}];
+  expect(latestPublication(rows,"b","r")).toEqual(rows[1]);
+  expect(latestPublication(rows,"c","r")).toBeUndefined();
 });

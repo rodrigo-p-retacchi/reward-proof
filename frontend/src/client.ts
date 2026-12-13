@@ -24,7 +24,7 @@ export type RewardRow = {
   slotsHeld?: bigint;
 };
 
-export type ActivityRow = { txHash: string; time: number; label: string; signers?: string[] };
+export type ActivityRow = { root?: string; txHash: string; time: number; label: string; signers?: string[] };
 
 export type Operator = {
   kind: "key" | "script";
@@ -32,6 +32,7 @@ export type Operator = {
   threshold: number | null;
   signers: number | null;
   quorumSigners?: string[];
+  publishTx?: string;
   approvedBy?: string[];
 };
 

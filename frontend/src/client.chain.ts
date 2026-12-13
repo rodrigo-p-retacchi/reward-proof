@@ -107,6 +107,12 @@ export function attributedLeaves(manifest: ResolvedAttribution): RewardLeaf[] {
   return attribute(manifest.events, attributionOptions(manifest));
 }
 
+export function latestPublication(rows: ActivityRow[], tip: string, root: string | null) {
+  if (!root || rows.at(-1)?.txHash !== tip) return undefined;
+  const latest = [...rows].reverse().find(row => row.label === "Root published");
+  return latest?.root === root ? latest : undefined;
+}
+
 export function operatorView(operator: CampaignDatum["operator"], quorum: QuorumInfo | undefined, network: "preprod" | "preview" | "mainnet" = NETWORK): Operator {
   const unknown: Operator = { kind: operator.kind, hash: operator.hash, threshold: null, signers: null };
   if (operator.kind !== "script" || quorum === undefined) return unknown;
@@ -304,10 +310,10 @@ export class ChainCampaignClient implements CampaignClient {
           row.signers ? { ...row, signers: row.signers.filter((s) => allowedSigners.has(s)) } : row,
         )
       : activity.map(({ signers: _s, ...row }) => row);
-    const latestPublish = [...cleanActivity].reverse().find((row) => row.label === "Root published" && row.signers && row.signers.length > 0);
+    const latestPublish = latestPublication(cleanActivity, utxo.input.txHash, datum.phase.kind === "proposed" ? datum.phase.root : null);
     return {
       campaign: toCampaign(deployment.campaignId, datum, utxo),
-      operator: latestPublish?.signers ? { ...operator, approvedBy: latestPublish.signers } : operator,
+      operator: latestPublish ? { ...operator, publishTx: latestPublish.txHash, ...(latestPublish.signers ? { approvedBy: latestPublish.signers } : {}) } : operator,
       total: datum.phase.kind === "proposed" ? datum.phase.totalAmount : null,
       rewards,
       activity: cleanActivity,
@@ -460,12 +466,12 @@ export class ChainCampaignClient implements CampaignClient {
     }
     const allowed = quorumSigners ? new Set(quorumSigners) : null;
     const stepList = await Promise.all(txs.map((tx) => this.step(contract, unit, tx.tx_hash)));
-    const draft: { txHash: string; time: number; label: string }[] = [];
+    const draft: ActivityRow[] = [];
     let previous: CampaignDatum | null = null;
     for (let i = 0; i < txs.length; i++) {
       const tx = txs[i]!;
       const { next } = stepList[i]!;
-      draft.push({ txHash: tx.tx_hash, time: tx.block_time * 1000, label: describeStep(previous, next) });
+      draft.push({ txHash: tx.tx_hash, time: tx.block_time * 1000, label: describeStep(previous, next), ...(next?.phase.kind === "proposed" ? { root: next.phase.root } : {}) });
       previous = next;
     }
     let complete = txs.length > 0 && (utxo === undefined || txs[txs.length - 1]!.tx_hash === utxo.input.txHash);

@@ -738,7 +738,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
                   textContent: signersText(row.signers),
                 }),
               ]
-            : []),
+            : row.label === "Root published" && overview.operator.kind === "script" ? ["Signers not available"] : []),
           link(shorten(row.txHash, 8, 6), explorerTxUrl(row.txHash), "hash"),
           copyButton(row.txHash),
           ...(row.label.startsWith("Reward claimed") ? [checkButton(row.txHash)] : []),

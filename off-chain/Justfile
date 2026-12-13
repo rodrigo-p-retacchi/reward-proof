@@ -62,6 +62,10 @@ quorum-register: _install
 create-quorum budget dispute duration: _install
     npx tsx src/cli.ts create {{budget}} {{dispute}} {{duration}} 2 quorum
 
+# Deploy a new preprod campaign (version=1 or 2) and append it to deployments/preprod.json without touching existing entries.
+deploy-campaign version="2" budget="20000000" dispute="360" duration="86400" *flags="": _install
+    npx tsx src/deploy-campaign.ts --attribution-version {{version}} --budget {{budget}} --dispute {{dispute}} --duration {{duration}} {{flags}}
+
 # Show the saved campaign's phase, balance and deadlines.
 show: _install
     npx tsx src/cli.ts show

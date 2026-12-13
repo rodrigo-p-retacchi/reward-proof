@@ -36,6 +36,9 @@ test-integration:
 frontend: build-on-chain build-off-chain
     @just -f frontend/Justfile dev
 
+deploy-campaign version="2" budget="20000000" dispute="360" duration="86400" *flags="": build-on-chain build-off-chain
+    @just -f off-chain/Justfile deploy-campaign {{version}} {{budget}} {{dispute}} {{duration}} {{flags}}
+
 build-frontend:
     @just -f frontend/Justfile build
 

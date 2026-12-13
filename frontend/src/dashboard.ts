@@ -306,6 +306,19 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
   let selectedId: string | null = null;
   let loading: Promise<void> | null = null;
 
+  function syncCampaignUrl(campaignId: string): void {
+    const params = new URLSearchParams(location.search);
+    if (params.get("campaign") === campaignId) return;
+    params.set("campaign", campaignId);
+    const query = params.toString();
+    history.replaceState(null, "", `${location.pathname}${query ? `?${query}` : ""}${location.hash}`);
+  }
+
+  const initialUrlCampaign = new URLSearchParams(location.search).get("campaign")?.trim() || null;
+  if (initialUrlCampaign && client.selectCampaign) {
+    client.selectCampaign(initialUrlCampaign);
+  }
+
   function loadOverview(fresh = false): Promise<void> {
     if (fresh && loading) return loading.then(() => loadOverview());
     const requestGeneration = generation;
@@ -703,6 +716,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     updatedAt = null;
     state.loadError = null;
     client.selectCampaign(selectedId);
+    syncCampaignUrl(selectedId);
     render();
     for (const box of [verifyResult, claimCheckResult, mineResult, sponsorResult, operatorResult]) {
       box.className = "result";
@@ -735,6 +749,9 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
         ),
       );
       campaignSelect.value = overview.campaign.id;
+      if (selectedId !== null || initialUrlCampaign !== null) {
+        syncCampaignUrl(overview.campaign.id);
+      }
     }
 
     contractLink.href = overview.outputRef ? explorerTxUrl(overview.outputRef.split("#")[0]!) : explorerAddressUrl(overview.contractAddress);

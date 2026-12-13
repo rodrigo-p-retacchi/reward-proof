@@ -88,6 +88,7 @@ if (!opensApp(location.search)) {
   // The campaign page rewrites ?campaign= after load, so read it on click.
   link.addEventListener("click", () => (link.href = labHref(location.search)));
   link.textContent = "Scenario lab";
+  link.className = "overview-link";
   const topbar = app.querySelector(".topbar");
   topbar?.insertBefore(overviewLink(), topbar.querySelector(".spacer"));
   topbar?.insertBefore(link, app.querySelector("#connect-button"));

@@ -1,8 +1,9 @@
 import { actionButton, type ActionButton } from "./action-button.js";
 import { explorerAddressUrl, explorerTxUrl, type CampaignClient, type Overview } from "./client.js";
 import { downloadText, evidenceJson, makeEvidence } from "./evidence.js";
-import { campaignOptionText, formatAda, formatBigInt, formatCountdown, formatDateTime, formatShare, readableError, shareWidth, shorten } from "./format.js";
+import { campaignName, campaignOptionText, formatAda, formatBigInt, formatCountdown, formatDateTime, formatShare, readableError, shareWidth, shorten } from "./format.js";
 import { hashChip } from "./hash-chip.js";
+import { readOpenSections, techSection, writeOpenSections, type SectionId } from "./tech-sections.js";
 import { canClaim, canPublish, canRefund, canVeto, isOperator, isSponsor, statusOf, STEPS, type Availability } from "./rules.js";
 import { el } from "./dom.js";
 import { findWallet, forgetWallet, recalledWallet, rememberWallet } from "./session.js";
@@ -45,7 +46,12 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
   ]);
   const pendingBanner = el("section", { className: "card pending-banner", hidden: true, ariaLive: "polite" });
   const defaultLead =
-    "Rewards calculated from on-chain liquidity history. Check the math directly from the blockchain before claiming.";
+    "Rewards calculated from public liquidity history. Anyone can check the split before claiming.";
+  const title = el("h1", { className: "campaign-title", textContent: "Reward campaign" });
+  const primaryButton = el("button", { className: "btn primary-action", textContent: "Connect wallet" });
+  let primaryTarget: HTMLButtonElement | null = null;
+  let primaryOnClick: (() => void) | null = null;
+  primaryButton.addEventListener("click", () => primaryOnClick?.());
   const lead = el("p", { className: "lead", textContent: defaultLead });
   const statusPill = el("span", { className: "pill plain", textContent: "Loading campaign…" });
   let updatedAt: number | null = null;
@@ -53,7 +59,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
   const refresh = el("button", {className:"btn secondary small",textContent:"Refresh"});
   refresh.onclick = () => void loadOverview();
   const loadError = el("div", { className: "result" });
-  const verifyHero = el("button", { className: "btn", textContent: "Verify the root" });
+  const verifyHero = el("button", { className: "btn", textContent: "Check the split" });
   const contractLink = link("View the contract", "#", "btn secondary");
 
   const bigNumber = el("div", { className: "big skeleton", textContent: "…" });
@@ -74,7 +80,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
   const stepsList = el(
     "ol",
     { className: "steps" },
-    STEPS.map((name) => el("li", { className: "step", textContent: name })),
+    STEPS.map((name) => el("li", { className: "step", textContent: name === "Root published" ? "Split published" : name })),
   );
 
   const phaseProgress = el("progress", { className: "sr-only", max: STEPS.length - 1, value: 0, ariaLabel: "Campaign phase" });
@@ -97,7 +103,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     placeholder: "Reason for dispute (hashed on chain)",
     ariaLabel: "Reason for dispute",
   });
-  const disputeButton = el("button", { className: "btn secondary", textContent: "Dispute root" });
+  const disputeButton = el("button", { className: "btn secondary", textContent: "Dispute the split" });
   const disputeHint = el("p", { className: "hint" });
   const disputeControls = el("div", { className: "dispute-open-wrap", hidden: true }, [
     disputeReasonInput,
@@ -111,7 +117,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
   const disputesCard = card("Holder disputes", disputeSummary, disputeList, disputeResult);
   disputesCard.hidden = true;
 
-  const vetoButton = el("button", { className: "btn secondary", textContent: "Veto the root" });
+  const vetoButton = el("button", { className: "btn secondary", textContent: "Veto the split" });
   const vetoHint = el("p", { className: "hint" });
   const refundButton = el("button", { className: "btn secondary", textContent: "Refund the remaining budget" });
   const refundHint = el("p", { className: "hint" });
@@ -131,7 +137,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     el("div", { className: "label", textContent: "Additional quorum signers" }),
     cosignerList,
   ]);
-  const publishButton = el("button", { className: "btn", textContent: "Publish root" });
+  const publishButton = el("button", { className: "btn", textContent: "Publish the split" });
   const publishAction = actionButton(publishButton);
   const publishHint = el("p", { className: "hint" });
   const operatorResult = el("div", { className: "result" });
@@ -184,6 +190,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
   const activityCard = card("Campaign activity", activityList);
 
   const walletDialog = el("dialog");
+  const onChainState = el("dl", { className: "kv-list" });
 
   app.append(
     el("header", { className: "topbar" }, [
@@ -196,11 +203,12 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
       connectButton,
     ]),
     el("main", { className: "page" }, [
-      el("section", { className: "hero" }, [
+      el("div", { className: "above-fold" }, [
+      el("section", { className: "hero campaign-hero" }, [
         statusPill,
-        el("h1", {}, ["Rewards anyone can ", el("em", { textContent: "verify" }), "."]),
+        title,
         lead,
-        el("div", { className: "actions" }, [verifyHero, contractLink]),
+        el("div", { className: "actions" }, [primaryButton, contractLink]),
         el("div", { className: "freshness-row" }, [freshness, refresh]),
         loadError,
       ]),
@@ -214,7 +222,6 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
           subLine,
           bar,
           progressLine,
-          shardLine,
           budgetLegend,
         ]),
         el("div", { className: "timers" }, [
@@ -229,12 +236,11 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
             deadlineNote,
           ]),
           el("div", { className: "timer" }, [
-            el("div", { className: "label", textContent: "Who publishes the root" }),
+            el("div", { className: "label", textContent: "Who publishes the split" }),
             operatorValue,
-            operatorNote,
-            operatorSigners,
           ]),
         ]),
+      ]),
       ]),
       el("div", { className: "columns" }, [
         card(
@@ -264,7 +270,39 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
           operatorCard,
         ]),
       ]),
-      el("div", { className: "stack spaced" }, [computedCard, verifyCard, claimCheckCard, activityCard]),
+      el("div", { className: "tech-sections" }, [
+        el("div", { className: "tech-intro" }, [
+          el("h2", { textContent: "The proof behind these numbers" }),
+          el("p", { className: "hint", textContent: "Nothing above asks you to trust the operator. Open any section to check it yourself." }),
+        ]),
+        techSection("split", "How the split was computed", "Your browser rebuilds every share from public LP history and checks it against the proof stored on-chain.", [
+          computedCard,
+          verifyCard,
+        ]),
+        techSection("check-claim", "Check a real claim", "Paste any claim transaction and see the contract rules it passed.", [claimCheckCard]),
+        techSection("settings", "Protocol settings", "Who can publish the split, the shards that allow parallel claims, and how rewards are weighted.", [
+          el("section", { className: "card" }, [
+            el("h2", { textContent: "Who can publish the split" }),
+            el("p", { className: "hint", textContent: "The contract accepts a split only with the operator's signature. A quorum operator needs enough signer keys; each key is a 28-byte hash." }),
+            operatorNote,
+            operatorSigners,
+          ]),
+          el("section", { className: "card" }, [
+            el("h2", { textContent: "Shards and weighting" }),
+            el("p", { className: "hint", textContent: "The budget is split across shard outputs so many holders can claim in the same block." }),
+            shardLine,
+            attributionBadge,
+          ]),
+        ]),
+        techSection("on-chain", "On-chain details", "The raw values the contract keeps for this campaign, and every transaction it has seen.", [
+          el("section", { className: "card" }, [
+            el("h2", { textContent: "Campaign state" }),
+            el("p", { className: "hint", textContent: "The Merkle root is a 32-byte fingerprint of the whole split. The bitmap has one bit per holder, set when they claim." }),
+            onChainState,
+          ]),
+          activityCard,
+        ]),
+      ]),
     ]),
     el("footer", {}, [
       el("span", { textContent: "Built on Cardano preprod with Aiken and MeshJS." }),
@@ -272,6 +310,33 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     ]),
     walletDialog,
   );
+
+  const sections = [...app.querySelectorAll<HTMLDetailsElement>("details.tech-section")];
+  function sectionsInHash(): void {
+    const open = readOpenSections(location.hash);
+    for (const details of sections) details.open = open.has(details.dataset.section as SectionId);
+  }
+  function saveSections(): void {
+    const open = new Set(sections.filter((details) => details.open).map((details) => details.dataset.section as SectionId));
+    const next = writeOpenSections(location.hash, open);
+    if (next !== location.hash) history.replaceState(null, "", `${location.pathname}${location.search}${next}`);
+  }
+  function openSection(id: SectionId): void {
+    const details = sections.find((node) => node.dataset.section === id);
+    if (details && !details.open) {
+      details.open = true;
+      saveSections();
+    }
+  }
+  for (const details of sections) details.addEventListener("toggle", saveSections);
+  sectionsInHash();
+  const onHash = (): void => sectionsInHash();
+  window.addEventListener("hashchange", onHash);
+  for (const target of [claimButton, verifyButton, publishButton, refundButton]) {
+    new MutationObserver(() => {
+      if (primaryTarget === target) renderPrimary();
+    }).observe(target, { attributes: true, attributeFilter: ["data-stage", "disabled", "aria-busy"], childList: true, subtree: true, characterData: true });
+  }
 
   function showLoading(target: HTMLElement, text: string): void {
     target.className = "result loading";
@@ -287,6 +352,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     const button = el("button", { className: "btn secondary small copy", textContent: "Check" });
     button.addEventListener("click", () => {
       claimInput.value = txHash;
+      openSection("check-claim");
       claimCheckCard.scrollIntoView({ behavior: "smooth", block: "center" });
       void runClaimCheck();
     });
@@ -309,6 +375,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     const check = el("button", { className: "btn secondary small inline-action", textContent: "Check this transaction" });
     check.addEventListener("click", () => {
       claimInput.value = txHash;
+      openSection("check-claim");
       claimCheckCard.scrollIntoView({ behavior: "smooth", block: "center" });
       void runClaimCheck();
     });
@@ -538,6 +605,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
 
   verifyButton.addEventListener("click", runVerify);
   verifyHero.addEventListener("click", () => {
+    openSection("split");
     verifyCard.scrollIntoView({ behavior: "smooth", block: "center" });
     runVerify();
   });
@@ -814,7 +882,18 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     const version = overview.attribution?.version ?? 1;
     const isV2 = version === 2;
     const totalWeight = overview.rewards.reduce((sum, row) => sum + (row.weight ?? 0n), 0n);
-    attributionBadge.textContent = isV2 ? "Attribution: v2 time-weighted" : "Attribution: v1 net mint";
+    attributionBadge.textContent = isV2
+      ? "Attribution v2: rewards weighted by LP held × time held"
+      : "Attribution v1: rewards weighted by net LP minted";
+    const claimedBits = overview.rewards.filter((row) => row.claimed).length;
+    const stateRow = (name: string, value: Node | string) => [el("dt", { className: "label", textContent: name }), el("dd", {}, [value])];
+    onChainState.replaceChildren(
+      ...stateRow("Merkle root", overview.campaign.root ? hashChip(overview.campaign.root, { what: "Merkle root" }) : "Not published yet"),
+      ...stateRow("Datum phase", overview.campaign.phase),
+      ...stateRow("Claimed bitmap", `${claimedBits} of ${overview.rewards.length} bits set`),
+      ...stateRow("Vetoes used", `${overview.campaign.vetoes} of ${overview.campaign.maxVetoes}`),
+      ...stateRow("Balance (lovelace)", overview.campaign.balance.toString()),
+    );
     lpTimeHead.hidden = !isV2;
 
     rewardsBody.replaceChildren(
@@ -850,14 +929,14 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     const minReward = overview.attribution?.minRewardPerLeaf;
     const foldedClause =
       foldedCount > 0
-        ? ` ${foldedCount} ${foldedCount === 1 ? "holder" : "holders"} below ${minReward !== undefined ? amountText(minReward, unit) : "the minimum"} ${foldedCount === 1 ? "was" : "were"} folded into eligible rewards (Cardano outputs require ~1.5 ADA min UTxO).`
+        ? ` ${foldedCount} ${foldedCount === 1 ? "holder" : "holders"} below ${minReward !== undefined ? amountText(minReward, unit) : "the minimum"} ${foldedCount === 1 ? "was" : "were"} folded into eligible rewards, because every Cardano payment must carry about 1.5 ADA (the network's 1.5 ADA min UTxO).`
         : minReward !== undefined && minReward > 0n
-          ? ` Minimum reward per leaf: ${amountText(minReward, unit)} (0 holders folded; Cardano outputs require ~1.5 ADA min UTxO).`
+          ? ` Minimum reward per holder: ${amountText(minReward, unit)}, so every payment clears the network's 1.5 ADA min UTxO. No holder was below it.`
           : "";
     rewardsNote.textContent =
       overview.rewards.length === 0
         ? `No rewards to show yet.${foldedClause}`
-        : `Computed from on-chain LP token history. The claimed column comes from the bitmap in the campaign datum.${foldedClause}`;
+        : `Computed from public LP history. The status column shows who has already claimed.${foldedClause}`;
 
     const sampleBreakdown = overview.attribution?.breakdown?.find((entry) => entry.eligible) ?? overview.attribution?.breakdown?.[0];
     const sampleReward = overview.rewards[0];
@@ -1037,14 +1116,17 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
         deadlineValue.textContent = formatDateTime(earlyCampaign.claimDeadline);
         disputeValue.textContent = earlyCampaign.disputeEnd ? formatDateTime(earlyCampaign.disputeEnd) : "Not started";
       }
+      renderPrimary();
       return;
     }
 
     const campaign = overview.campaign;
     lead.textContent =
       overview.rewards.length > 0
-        ? `${amountText(overview.total ?? campaign.balance, campaign.rewardUnit)} for ${overview.rewards.length} liquidity providers. Check the math directly from the blockchain before claiming.`
+        ? `${amountText(overview.total ?? campaign.balance, campaign.rewardUnit)} shared by ${overview.rewards.length} liquidity providers. Anyone can check the split before claiming.`
         : defaultLead;
+    const chosen = overview.campaigns?.find((choice) => choice.id === campaign.id);
+    title.textContent = chosen ? campaignName(chosen.label) : "Reward campaign";
     const claimedSum = overview.rewards.filter((r) => r.claimed).reduce((sum, r) => sum + r.amount, 0n);
     const totalSum = overview.rewards.reduce((sum, r) => sum + r.amount, 0n);
     const pending = overview.rewards.length > 0 && campaign.phase === "proposed" ? totalSum - claimedSum : campaign.balance;
@@ -1071,10 +1153,10 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
       el("div", { className: "budget-tile" }, [el("dt", { className: "label", textContent: name }), el("dd", { textContent: amountText(amount, campaign.rewardUnit) })]);
     budgetLegend.replaceChildren(tile("Claimed", claimedSum), tile("Unclaimed", refundable ? 0n : pending), tile("Refundable", refundable));
     bar.dataset.refundable = String(refundable > 0n);
-    progressLine.textContent = overview.rewards.length ? `${claimedCount} of ${overview.rewards.length} holders claimed` : "No root published yet";
+    progressLine.textContent = overview.rewards.length ? `${claimedCount} of ${overview.rewards.length} holders claimed` : "No split published yet";
     if (overview.sharded) {
       shardLine.hidden = false;
-      shardLine.textContent = `Sharded: ${overview.sharded.activeShards} of ${overview.sharded.shardCount} active shards · up to ${overview.sharded.shardCount} claims per block`;
+      shardLine.textContent = `${overview.sharded.activeShards} of ${overview.sharded.shardCount} shards still hold rewards. Up to ${overview.sharded.shardCount} claims fit in one block.`;
     } else {
       shardLine.hidden = true;
       shardLine.textContent = "";
@@ -1082,7 +1164,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
 
     if (campaign.disputeEnd === null) {
       disputeValue.textContent = "Not started";
-      disputeNote.textContent = "Starts when a root is published";
+      disputeNote.textContent = "Starts when the split is published";
     } else if (campaign.disputeEnd > now) {
       disputeValue.textContent = formatCountdown(campaign.disputeEnd - now);
       disputeNote.textContent = `Ends ${formatDateTime(campaign.disputeEnd)}. The sponsor can veto until then.`;
@@ -1150,7 +1232,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     } else {
       mineBody.replaceChildren(
         el("div", { className: "amount", textContent: amountText(mine.amount, campaign.rewardUnit) }),
-        el("div", { className: "label", textContent: `Leaf ${mine.index}, ${formatShare(mine.amount, totalSum)} of the pool` }),
+        el("div", { className: "label", textContent: `Your share: ${formatShare(mine.amount, totalSum)} of the pool`, title: `Leaf ${mine.index} in the published proof` }),
       );
       claimButton.hidden = false;
       const claimBlockReason = mine.claimed
@@ -1165,7 +1247,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
       if (canShowDispute && sharded) {
         const alreadyDisputed = openDisputes.some((d) => d.holderPkh === mine.pkh && d.holderSkh === mine.skh);
         const atCap = openDisputes.length >= sharded.maxDisputes;
-        disputeButton.textContent = `Dispute root (${formatAda(sharded.disputeBond)} ADA bond)`;
+        disputeButton.textContent = `Dispute the split (${formatAda(sharded.disputeBond)} ADA bond)`;
         disputeButton.disabled = busy || alreadyDisputed || atCap;
         disputeReasonInput.disabled = busy || alreadyDisputed || atCap;
         disputeHint.textContent = alreadyDisputed
@@ -1231,6 +1313,52 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
       }
       applyAvailability(publishButton, publishHint, canPublish(campaign, now));
     }
+    renderPrimary();
+  }
+
+  /** The one action that fits this wallet and phase, mirroring the stages of the button it stands for. */
+  function renderPrimary(): void {
+    const show = (label: string, target: HTMLButtonElement | null, onClick: () => void, disabled = false): void => {
+      primaryOnClick = onClick;
+      primaryTarget = target;
+      primaryButton.dataset.action = label;
+      const stage = target?.dataset.stage;
+      const status = target?.querySelector(".action-label")?.textContent ?? "";
+      const detail = stage && stage !== "ready" && status.includes(" · ") ? status.slice(status.indexOf(" · ")) : "";
+      const text = `${label}${detail}`;
+      if (primaryButton.textContent !== text) primaryButton.textContent = text;
+      primaryButton.disabled = target ? target.disabled : disabled;
+      primaryButton.setAttribute("aria-busy", target?.getAttribute("aria-busy") ?? "false");
+    };
+    const overview = state.overview;
+    if (state.address === null) {
+      show("Connect wallet", null, () => connectButton.click(), connectButton.disabled);
+      return;
+    }
+    if (!overview) {
+      show("Loading campaign…", null, () => undefined, true);
+      return;
+    }
+    if (!claimButton.hidden && (!claimButton.disabled || claimAction.isBusy())) {
+      show("Claim my reward", claimButton, () => claimButton.click());
+      return;
+    }
+    if (!disputeControls.hidden && !disputeButton.disabled) {
+      show("Dispute the split", null, () => {
+        disputeControls.scrollIntoView({ behavior: "smooth", block: "center" });
+        disputeReasonInput.focus();
+      });
+      return;
+    }
+    if (!sponsorCard.hidden && !refundButton.disabled) {
+      show("Refund the remaining budget", refundButton, () => refundButton.click());
+      return;
+    }
+    if (!operatorCard.hidden && (!publishButton.disabled || publishAction.isBusy())) {
+      show("Publish the split", publishButton, () => publishButton.click());
+      return;
+    }
+    show("Check the split", verifyButton, () => verifyHero.click(), verifyHero.disabled && !verifyAction.isBusy());
   }
 
   render();
@@ -1257,6 +1385,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     stop: () => {
       timers.forEach((timer) => clearInterval(timer));
       page.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("hashchange", onHash);
     },
   };
 }

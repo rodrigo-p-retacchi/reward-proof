@@ -37,7 +37,9 @@ describe("wallet restore and connect resilience", () => {
   it("gates campaign actions before the first overview resolves", () => {
     const world = buildWorld("proposed", "holder", SHAPES[0]!, TIMES[1]!);
     const dashboard = world.mount();
-    expect(world.host.querySelector<HTMLButtonElement>(".hero button")!.disabled).toBe(true);
+    const primary = world.host.querySelector<HTMLButtonElement>(".hero .primary-action")!;
+    expect(primary.disabled || primary.textContent === "Connect wallet").toBe(true);
+    expect(world.host.querySelector<HTMLButtonElement>(".mine .btn")!.hidden).toBe(true);
     expect(world.host.querySelector(".hero a")!.hasAttribute("href")).toBe(false);
     expect(world.host.querySelector(".big.skeleton")).not.toBeNull();
     dashboard.stop();
@@ -219,7 +221,7 @@ describe("wallet restore and connect resilience", () => {
     const dash = world.mount();
     await settle();
 
-    expect(world.host.textContent).toContain("Attribution: v2 time-weighted");
+    expect(world.host.textContent).toContain("Attribution v2: rewards weighted by LP held × time held");
     expect(world.host.textContent).toContain("LP × time");
     expect(world.host.querySelectorAll(".lp-bar").length).toBeGreaterThan(0);
     expect(world.host.textContent).toContain("How the split was computed");

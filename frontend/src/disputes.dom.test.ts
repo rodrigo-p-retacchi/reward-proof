@@ -99,10 +99,10 @@ describe("holder disputes and sharding dashboard UI", () => {
     await flush();
     await flush();
 
-    expect(host.querySelector(".shard-info")!.textContent).toContain("16 of 16 active shards");
+    expect(host.querySelector(".shard-info")!.textContent).toContain("16 of 16 shards still hold rewards");
     const reasonInput = host.querySelector<HTMLInputElement>('input[aria-label="Reason for dispute"]')!;
-    const disputeBtn = [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
-      b.textContent?.includes("Dispute root"),
+    const disputeBtn = [...host.querySelectorAll<HTMLButtonElement>(".dispute-open-wrap button")].find((b) =>
+      b.textContent?.includes("Dispute the split"),
     )!;
     expect(disputeBtn.disabled).toBe(false);
     expect(disputeBtn.textContent).toContain("5.00 ADA bond");

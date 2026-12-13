@@ -440,7 +440,7 @@ describe("campaign card layout states", () => {
     expect(card.querySelector(".timers")).not.toBeNull();
     expect([...card.querySelectorAll(".budget-tile dt")].map((n) => n.textContent)).toEqual(["Claimed", "Unclaimed", "Refundable"]);
     expect(card.textContent).not.toContain(OPERATOR);
-    expect(card.querySelector<HTMLElement>(".hash-chip")!.dataset.hash).toBe(OPERATOR);
+    expect(host.querySelector<HTMLElement>('[data-section="settings"] .hash-chip')!.dataset.hash).toBe(OPERATOR);
 
     const select = host.querySelector<HTMLSelectElement>(".campaign-select")!;
     const selected = select.selectedOptions[0]!;

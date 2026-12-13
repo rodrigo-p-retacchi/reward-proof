@@ -273,7 +273,7 @@ describe("dashboard multi-stage actions", () => {
     };
     world.probe.client.confirmPublish = async (_hash, update) => {
       update(0, 1000);
-      const btn = [...world.host.querySelectorAll<HTMLButtonElement>(".action-btn")].find((b) => b.textContent?.includes("Publish root"))!;
+      const btn = [...world.host.querySelectorAll<HTMLButtonElement>(".action-btn")].find((b) => b.textContent?.includes("Publish the split"))!;
       publishStages.push(btn.dataset.stage!);
       update(2, 2000);
       publishStages.push(btn.dataset.stage!);
@@ -283,7 +283,7 @@ describe("dashboard multi-stage actions", () => {
     const dash = world.mount("lace");
     await settle();
 
-    const publishBtn = [...world.host.querySelectorAll<HTMLButtonElement>(".action-btn")].find((b) => b.textContent?.includes("Publish root"))!;
+    const publishBtn = [...world.host.querySelectorAll<HTMLButtonElement>(".action-btn")].find((b) => b.textContent?.includes("Publish the split"))!;
     expect(publishBtn.closest("section")?.hidden).toBe(false);
     expect(publishBtn.disabled).toBe(false);
 

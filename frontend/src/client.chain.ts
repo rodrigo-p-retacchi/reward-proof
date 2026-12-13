@@ -661,9 +661,13 @@ export class ChainCampaignClient implements CampaignClient {
     return { index: leaf.index, amount: leaf.amount, claimed };
   }
 
+  private currentTarget(baseDeployment: PreprodDeployment): PreprodDeployment {
+    return this.resolveTarget(baseDeployment, loadPendingDeploys()).deployment;
+  }
+
   async verifyRoot(): Promise<RootCheck> {
     const base = this.session ?? (await this.reader());
-    const deployment = selectCampaignEntry(base.deployment, this.selectedCampaignId);
+    const deployment = this.currentTarget(base.deployment);
     const shardedFound = await base.sharded.fetchCampaign(deployment.campaignId).catch(() => undefined);
     if (shardedFound) {
       return recomputeRoot(await this.resolved(deployment), shardedFound.config.state);
@@ -676,7 +680,7 @@ export class ChainCampaignClient implements CampaignClient {
     const hash = txHash.trim().toLowerCase();
     if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error("A transaction hash has 64 hexadecimal characters.");
     const base = this.session ?? await this.reader();
-    const deployment = selectCampaignEntry(base.deployment, this.selectedCampaignId);
+    const deployment = this.currentTarget(base.deployment);
     const [attribution, tx, info, latest]: [ResolvedAttribution, ChainTx, { block: string; block_height: number | null; block_time: number }, { height: number }] =
       await Promise.all([
         this.resolved(deployment),
@@ -702,7 +706,7 @@ export class ChainCampaignClient implements CampaignClient {
     this.onProgress?.("Reading campaign state and LP history…");
     const session = this.session;
     if (!session) throw new Error("Connect a wallet first.");
-    const deployment = selectCampaignEntry(session.deployment, this.selectedCampaignId);
+    const deployment = this.currentTarget(session.deployment);
     const shardedFound = await session.sharded.fetchCampaign(deployment.campaignId).catch(() => undefined);
     if (shardedFound) {
       const cfg = shardedFound.config.state;
@@ -818,7 +822,7 @@ export class ChainCampaignClient implements CampaignClient {
     if (!session) throw new Error("Connect a wallet first.");
     this.onStage?.("reading");
     this.onProgress?.("Preparing dispute proof and bond…");
-    const deployment = selectCampaignEntry(session.deployment, this.selectedCampaignId);
+    const deployment = this.currentTarget(session.deployment);
     const shardedFound = await session.sharded.fetchCampaign(deployment.campaignId);
     if (!shardedFound) throw new Error("Holder disputes are supported on sharded campaigns.");
     const leaves = attributedLeaves(await this.resolved(deployment));
@@ -840,7 +844,7 @@ export class ChainCampaignClient implements CampaignClient {
     if (!session) throw new Error("Connect a wallet first.");
     this.onStage?.("reading");
     this.onProgress?.("Reading dispute state and quorum signers…");
-    const deployment = selectCampaignEntry(session.deployment, this.selectedCampaignId);
+    const deployment = this.currentTarget(session.deployment);
     const shardedFound = await session.sharded.fetchCampaign(deployment.campaignId);
     if (!shardedFound) throw new Error("No sharded campaign found to resolve dispute.");
     const cfg = shardedFound.config.state;
@@ -950,7 +954,7 @@ export class ChainCampaignClient implements CampaignClient {
     this.onProgress?.("Preparing the claim and its proof…");
     const session = this.session;
     if (!session) throw new Error("Connect a wallet first.");
-    const deployment = selectCampaignEntry(session.deployment, this.selectedCampaignId);
+    const deployment = this.currentTarget(session.deployment);
     const shardedFound = await session.sharded.fetchCampaign(deployment.campaignId).catch(() => undefined);
     if (shardedFound) {
       const cfg = shardedFound.config.state;
@@ -985,7 +989,7 @@ export class ChainCampaignClient implements CampaignClient {
     this.onProgress?.("Preparing the veto…");
     const session = this.session;
     if (!session) throw new Error("Connect a wallet first.");
-    const deployment = selectCampaignEntry(session.deployment, this.selectedCampaignId);
+    const deployment = this.currentTarget(session.deployment);
     const shardedFound = await session.sharded.fetchCampaign(deployment.campaignId).catch(() => undefined);
     if (shardedFound) {
       return this.submit(await session.sharded.veto(shardedFound.config.utxo));
@@ -999,7 +1003,7 @@ export class ChainCampaignClient implements CampaignClient {
     this.onProgress?.("Preparing the refund…");
     const session = this.session;
     if (!session) throw new Error("Connect a wallet first.");
-    const deployment = selectCampaignEntry(session.deployment, this.selectedCampaignId);
+    const deployment = this.currentTarget(session.deployment);
     const shardedFound = await session.sharded.fetchCampaign(deployment.campaignId).catch(() => undefined);
     if (shardedFound) {
       const batch = shardedFound.shards.slice(0, DEFAULT_REFUND_BATCH_SIZE).map((s) => s.utxo);
@@ -1017,7 +1021,7 @@ export class ChainCampaignClient implements CampaignClient {
     datum: CampaignDatum;
   }> {
     const base = this.session ?? (await this.reader());
-    const deployment = selectCampaignEntry(base.deployment, this.selectedCampaignId);
+    const deployment = this.currentTarget(base.deployment);
     const found = await base.contract.fetchCampaign(deployment.campaignId);
     if (!found) throw new Error(`Campaign ${deployment.campaignId} was not found on preprod.`);
     return { deployment, contract: base.contract, ...found };

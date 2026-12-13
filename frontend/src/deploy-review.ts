@@ -198,9 +198,18 @@ export function createDeployReviewDialog(options: DeployReviewOptions): HTMLDial
     value: operatorKey,
     spellcheck: false,
   });
+  const useMyKeyBtn = el("button", { type: "button", className: "btn secondary small", textContent: "Use connected wallet" });
+  useMyKeyBtn.addEventListener("click", () => {
+    const key = sponsorKey();
+    if (!key) return;
+    operatorKey = key;
+    operatorKeyInput.value = key;
+    updateValidation();
+  });
   const operatorKeyGroup = el("div", { className: "deploy-field" }, [
     el("label", { className: "label", textContent: "Operator key hash (56 hex)" }),
     operatorKeyInput,
+    useMyKeyBtn,
   ]);
 
   const thresholdInput = el("input", {

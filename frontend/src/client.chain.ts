@@ -1,4 +1,4 @@
-import { BlockfrostProvider, BrowserWallet, deserializeAddress, type BuiltTx, type UTxO } from "@meshsdk/core";
+import { BlockfrostProvider, type BrowserWallet, deserializeAddress, type BuiltTx, type UTxO } from "@meshsdk/core";
 import {
   attribute,
   attributeBreakdown,
@@ -190,7 +190,7 @@ export class ChainCampaignClient implements CampaignClient {
     this.provider = new BlockfrostProvider(options.blockfrostUrl ?? `${location.origin}/blockfrost`);
     this.reads = cachedTransactionReads(this.provider);
     this.load = options.loadDeployment ?? (() => loadDeployment());
-    this.enableWallet = options.enableWallet ?? ((id) => BrowserWallet.enable(id));
+    this.enableWallet = options.enableWallet ?? (async (id) => (await import("./enable-wallet.js")).enableWallet(id));
     this.enableTimeoutMs = options.enableTimeoutMs ?? WALLET_ENABLE_TIMEOUT_MS;
   }
 

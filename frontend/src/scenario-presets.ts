@@ -46,7 +46,10 @@ export function stepsFor(id:Preset, scenario:Scenario): Step[] {
     const verdict=evaluateAction(action,prior);
     if (verdict.passed && action === "claim") {balance -= 10_000_000n; bitmap=bitmapSet(bitmap,0);}
     if (verdict.passed && action === "refund") balance=0n;
-    steps.push({label:action === "quorum" ? `Publish with ${prior} of 3 signers` : action, ...verdict,balance,bitmap});
+    const remedy = action === "claim" ? "Choose an unclaimed leaf. A spent leaf cannot be claimed again." :
+      action === "veto" ? "The veto limit is exhausted. A further veto needs a new campaign with different terms." :
+      "Supply approvals from at least two distinct quorum members.";
+    steps.push({label:action === "quorum" ? `Publish with ${prior} of 3 signers` : action, ...verdict,reason:verdict.passed ? verdict.reason : verdict.reason+" · "+remedy,balance,bitmap});
   }
   return steps;
 }

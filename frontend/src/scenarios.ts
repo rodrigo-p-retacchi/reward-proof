@@ -10,6 +10,12 @@ export function mountScenarios(app: HTMLElement) {
   const output = el("section",{className:"card"});
   const choices = el("div",{className:"scenario-choices"});
   const page = el("main",{className:"page"},[el("a",{href:"./",textContent:"Back to campaign"}),el("h1",{textContent:"Scenario lab"}),choices,editor,output]);
+  const tour=el("aside",{className:"card"},[el("h2",{textContent:"Explore a campaign offline"}),
+    el("p",{textContent:"1. Choose a preset. 2. Move through its checks. 3. Edit an attribution example to compare both roots."})]);
+  const dismiss=el("button",{className:"btn small",textContent:"Got it"});
+  dismiss.onclick=()=>{tour.remove();localStorage.setItem("scenario-tour","seen");};
+  tour.append(dismiss);
+  if(localStorage.getItem("scenario-tour")!=="seen")page.insertBefore(tour,choices);
   app.replaceChildren(page);
   let active:Preset="late";
   let scenario=example(active);
@@ -23,7 +29,7 @@ export function mountScenarios(app: HTMLElement) {
     for (const version of [1,2] as const) {
       const {leaves,tree}=split(scenario,version);
       comparison.append(el("section",{className:"card"},[el("h3",{textContent:`Attribution v${version}`}),
-        el("p",{className:"hash",textContent:tree?.root ?? "No eligible rewards"}),
+        el("p",{className:"hash",textContent:tree?.root ?? "No eligible rewards. Add a mint or choose the late-minter preset."}),
         ...leaves.map(leaf=>el("div",{},[el("span",{textContent:`Holder ${Number(BigInt("0x"+leaf.pkh))}: ${formatAda(leaf.amount)} ADA`}),el("progress",{max:scenario.budget,value:Number(leaf.amount),ariaLabel:"Budget share"})]))]));
     }
     playback=timeline(steps);

@@ -281,12 +281,19 @@ Each row is covered by a test in `on-chain/lib/reward_proof/`. The names are the
 
 The protocol specification (`spec/reward-proof.md`), Aiken validators and libraries (`on-chain/validators/`, `on-chain/lib/reward_proof/`), off-chain SDK/CLI (`off-chain/src/`), and frontend (`frontend/src/`) were written for this project on top of these open-source tools and libraries:
 
-- [`cardano-init`](https://github.com/input-output-hk/cardano-init) — initial multi-component repository scaffold (`Justfile`, `.env` seam, Yaci devnet integration wiring)
-- [`contracts-library`](https://github.com/input-output-hk/contracts-library) (`contracts-library-aiken` and `@contracts-library/meshjs`) — precompiled Settings validator and shared authorization/DAO helpers
-- [`aiken-lang/stdlib`](https://github.com/aiken-lang/stdlib) — Aiken standard library
-- [`@meshsdk/core`](https://meshjs.dev) — Cardano transaction building, serialization, wallet and provider interfaces
+- [`cardano-init`](https://github.com/input-output-hk/cardano-init) — initial multi-component repository scaffold (`Justfile`, `.env` seam, Yaci devnet integration wiring). It generated the first commit, `b49e128`.
+- [`contracts-library`](https://github.com/input-output-hk/contracts-library) (`contracts-library-aiken` v0.1.0 and `@contracts-library/meshjs` 0.2.0) — precompiled Settings validator and shared authorization/DAO helpers
+- [`aiken-lang/stdlib`](https://github.com/aiken-lang/stdlib) v4.0.0 — Aiken standard library
+- [`@meshsdk/core`](https://meshjs.dev) 2.0.1 — Cardano transaction building, serialization, wallet and provider interfaces
+- [Yaci DevKit](https://devkit.yaci.xyz) — local devnet for the end-to-end tests
+- [Blockfrost](https://blockfrost.io) — preprod chain data, read through a proxy that keeps the key off the browser
+- [Cloudflare Workers](https://workers.cloudflare.com) — hosts the web app and that proxy
 - [`@noble/hashes`](https://github.com/paulmillr/noble-hashes) — BLAKE2b hashing for Merkle trees and receipt names
 - [`Vite`](https://vite.dev) (with `vite-plugin-node-polyfills`), [`Vitest`](https://vitest.dev), [`fast-check`](https://fast-check.dev), and [`happy-dom`](https://github.com/capricorn86/happy-dom) — frontend bundler, proxy and test tooling
+
+## Limits
+
+This is an unaudited build for the Cardano DevX Hackathon 2026. It runs on preprod and a local devnet, and every campaign there uses test ADA with no real value. Do not use it with real funds before an independent security audit and a legal review. The contracts-library dependency is itself pre-release and not audited.
 
 ## Team
 

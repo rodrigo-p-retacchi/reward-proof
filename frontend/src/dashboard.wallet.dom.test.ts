@@ -45,7 +45,7 @@ describe("wallet restore and connect resilience", () => {
     dashboard.stop();
   });
 
-  it("forgets a saved wallet and skips connect when isEnabled is false", async () => {
+  it("keeps a saved wallet but skips connect when it does not answer as enabled", async () => {
     rememberWallet(localStorage, "lace");
     mockState.enabled = false;
     const world = buildWorld("proposed", "holder", SHAPES[0]!, TIMES[1]!);
@@ -55,7 +55,8 @@ describe("wallet restore and connect resilience", () => {
     await settle();
 
     expect(connectSpy).not.toHaveBeenCalled();
-    expect(recalledWallet(localStorage)).toBeNull();
+    // A slow or still-syncing wallet must not be forgotten: the next load tries it again.
+    expect(recalledWallet(localStorage)).toBe("lace");
     const btn = world.host.querySelector<HTMLButtonElement>("#connect-button")!;
     expect(btn.disabled).toBe(false);
     expect(btn.textContent).toBe("Connect wallet");

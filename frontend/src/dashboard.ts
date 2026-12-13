@@ -753,10 +753,9 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     if (walletId === null) return;
     const wallet = await findWallet(walletId, listWallets).catch(() => null);
     if (wallet === null) return;
-    if (!(await isWalletEnabled(wallet.id))) {
-      forgetWallet(localStorage);
-      return;
-    }
+    // Wallets can take a while to answer after a reload or while they sync. Keep the choice
+    // remembered either way, so a slow answer never looks like the wallet was disconnected.
+    if (!(await isWalletEnabled(wallet.id, 15_000))) return;
     state.busy = "connect";
     renderLive();
     try {

@@ -11,6 +11,7 @@
 build:
     @aiken build
     @cp -f plutus.json ../blueprint/plutus.json
+    @aiken export -m reward_proof/campaign.test -n scenario_check > ../blueprint/scenario.json.tmp && mv ../blueprint/scenario.json.tmp ../blueprint/scenario.json
 
 test:
     @aiken check

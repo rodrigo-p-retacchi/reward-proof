@@ -866,7 +866,15 @@ export class ChainCampaignClient implements CampaignClient {
       }
       const confirmations=info.block_height ? Math.max(0,tip.height-info.block_height+1) : 0;
       if (claim && confirmations >= 3) {
-        const evidence = await this.verifyClaim(hash);
+        let evidence: ClaimEvidence;
+        try {
+          evidence = await this.verifyClaim(hash);
+        } catch (error) {
+          // The indexer can list the transaction a little before every detail of it is served.
+          // Keep waiting instead of reporting a landed claim as failed.
+          if (/404|not found|did not find/i.test(String(error))) return { confirmations, claimed: false, blockTime: tip.time * 1000 };
+          throw error;
+        }
         if (!evidence.checks.every(check => check.passed || check.optional)) throw new Error("The submitted claim failed verification.");
         return {confirmations:evidence.confirmations,claimed:true,blockTime:tip.time*1000};
       }

@@ -123,6 +123,7 @@ describe("real parties validation rules", () => {
     durationSec: 86_400,
     maxVetoes: 2,
     attributionVersion: 2 as const,
+    minRewardPerLeaf: 2_000_000n,
   };
 
   it("identifies lab test keys and accepts real preprod key hashes", () => {
@@ -188,6 +189,16 @@ describe("real parties validation rules", () => {
     expect(labOp.hasLabTestKey).toBe(true);
     expect(labOp.errors.join(" ")).toContain("Operator key uses a lab test key");
   });
+
+  it("requires a positive minRewardPerLeaf within the budget", () => {
+    const zeroMin = validateDeployParties({ ...validBase, minRewardPerLeaf: 0n });
+    expect(zeroMin.canSign).toBe(false);
+    expect(zeroMin.errors.join(" ")).toContain("Minimum reward per leaf");
+
+    const aboveBudget = validateDeployParties({ ...validBase, minRewardPerLeaf: 25_000_000n });
+    expect(aboveBudget.canSign).toBe(false);
+    expect(aboveBudget.errors.join(" ")).toContain("exceed the total campaign budget");
+  });
 });
 
 describe("deploy review dialog", () => {
@@ -248,6 +259,9 @@ describe("deploy review dialog", () => {
 
     expect([s1Input.value, s2Input.value, s3Input.value]).toEqual([S1, S2, S3]);
     expect(thresholdInput.value).toBe("2");
+    expect(dialog.querySelector<HTMLInputElement>('[aria-label="Minimum reward per leaf in ADA"]')!.value).toBe("2");
+    expect(dialog.querySelector(".deploy-folded-summary")!.textContent).toContain("1 holder below 2.00 ADA will be folded");
+    expect(dialog.querySelector(".deploy-folded-summary")!.textContent).toContain("1.5 ADA min UTxO");
     expect(signBtn.disabled).toBe(false);
 
     // Pasting a lab test key disables signing immediately
@@ -373,6 +387,33 @@ describe("deploy review dialog", () => {
     dash.refresh();
     await settle();
     expect(banner.hidden).toBe(true);
+    dash.stop();
+  });
+
+  it("shows how many holders were folded below minRewardPerLeaf in the rewards table", async () => {
+    const world = buildWorld("proposed", "holder", SHAPES[0]!, TIMES[5]!);
+    const orig = world.probe.client.getOverview.bind(world.probe.client);
+    vi.spyOn(world.probe.client, "getOverview").mockImplementation(async () => {
+      const ov = await orig();
+      return {
+        ...ov,
+        attribution: {
+          lpUnit: SEED_DEPLOYMENT.attribution.lpUnit,
+          events: 3,
+          fromSlot: 0,
+          toSlot: 99,
+          version: 2,
+          minRewardPerLeaf: 2_000_000n,
+          foldedCount: 2,
+          breakdown: [],
+        },
+      };
+    });
+
+    const dash = world.mount();
+    await settle();
+    expect(world.host.textContent).toContain("2 holders below 2.00 ADA were folded into eligible rewards");
+    expect(world.host.textContent).toContain("1.5 ADA min UTxO");
     dash.stop();
   });
 });

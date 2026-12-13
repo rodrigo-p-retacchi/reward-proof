@@ -50,6 +50,7 @@ export type BreakdownRow = {
   net: bigint;
   amount: bigint;
   eligible: boolean;
+  folded?: boolean;
   weight?: bigint;
   slotsHeld?: bigint;
 };
@@ -63,6 +64,7 @@ export type CreateCampaignInput = {
   durationSec: number;
   maxVetoes: number;
   attributionVersion: 1 | 2;
+  minRewardPerLeaf: bigint;
   operatorMode: "quorum" | "key";
   operatorKey?: string;
   quorum?: QuorumInfo;
@@ -93,6 +95,8 @@ export type Overview = {
     fromSlot: number;
     toSlot: number;
     version?: 1 | 2;
+    minRewardPerLeaf?: bigint;
+    foldedCount?: number;
     breakdown?: BreakdownRow[];
   } | null;
   campaigns?: CampaignChoice[];

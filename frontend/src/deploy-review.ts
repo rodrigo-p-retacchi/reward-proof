@@ -1,4 +1,4 @@
-import { quorumScript } from "reward-proof-off-chain";
+import { attributeBreakdown, DEFAULT_MIN_REWARD_PER_LEAF, quorumScript, type LpEvent } from "reward-proof-off-chain";
 
 import { actionButton } from "./action-button.js";
 import { explorerTxUrl, type CampaignClient, type CreateCampaignResult } from "./client.js";
@@ -22,6 +22,7 @@ export type DeployPartiesInput = {
   durationSec: number;
   maxVetoes: number;
   attributionVersion: 1 | 2;
+  minRewardPerLeaf: bigint;
 };
 
 export type DeployValidation = {
@@ -123,6 +124,11 @@ export function validateDeployParties(input: DeployPartiesInput): DeployValidati
   if (input.budgetLovelace <= 0n) {
     errors.push("Budget must be greater than 0 ADA.");
   }
+  if (input.minRewardPerLeaf <= 0n) {
+    errors.push("Minimum reward per leaf must be greater than 0 ADA (recommended: 2 ADA to cover Cardano's ~1.5 ADA min UTxO).");
+  } else if (input.budgetLovelace > 0n && input.minRewardPerLeaf > input.budgetLovelace) {
+    errors.push("Minimum reward per leaf cannot exceed the total campaign budget.");
+  }
   if (!Number.isSafeInteger(input.disputeSec) || input.disputeSec < MIN_DISPUTE_SEC) {
     errors.push(`Dispute window must be at least ${MIN_DISPUTE_SEC} seconds.`);
   }
@@ -158,6 +164,7 @@ export function createDeployReviewDialog(options: DeployReviewOptions): HTMLDial
   let quorumThreshold: number = deployment.quorum?.threshold ?? 1;
   let attributionVersion: 1 | 2 = 2;
   let budgetAda = Number(BigInt(scenario.budget)) / 1_000_000;
+  let minRewardAda = Number(DEFAULT_MIN_REWARD_PER_LEAF) / 1_000_000;
   let disputeSec = MIN_DISPUTE_SEC;
   let durationSec = 86_400;
   let maxVetoes = 2;
@@ -231,6 +238,15 @@ export function createDeployReviewDialog(options: DeployReviewOptions): HTMLDial
     step: "1",
     value: String(Math.max(1, Math.round(budgetAda))),
   });
+  const minRewardInput = el("input", {
+    type: "number",
+    className: "field mono",
+    ariaLabel: "Minimum reward per leaf in ADA",
+    min: "0.1",
+    step: "0.5",
+    value: String(minRewardAda),
+  });
+  const foldedSummary = el("p", { className: "hint deploy-folded-summary" });
   const disputeInput = el("input", {
     type: "number",
     className: "field mono",
@@ -264,6 +280,36 @@ export function createDeployReviewDialog(options: DeployReviewOptions): HTMLDial
     return BigInt(Math.round(parsed * 1_000_000));
   }
 
+  function currentMinRewardLovelace(): bigint {
+    const parsed = Number(minRewardInput.value);
+    if (!Number.isFinite(parsed) || parsed <= 0) return 0n;
+    return BigInt(Math.round(parsed * 1_000_000));
+  }
+
+  function previewFoldedCount(budget: bigint, minReward: bigint): number {
+    if (budget <= 0n || minReward <= 0n) return 0;
+    const holder = (id: number, qty: number) => ({
+      pkh: (id + 1).toString(16).padStart(56, "0"),
+      skh: "00".repeat(28),
+      qty: BigInt(qty),
+    });
+    const events: LpEvent[] = scenario.events.map((e, i) => ({
+      slot: e.slot,
+      txHash: i.toString(16).padStart(64, "0"),
+      mints: e.kind === "mint" ? [holder(e.holder, e.quantity)] : [],
+      burns: e.kind === "burn" ? [holder(e.holder, e.quantity)] : [],
+      ...(e.kind === "transfer" ? { transfersOut: [holder(e.holder, e.quantity)], transfersIn: [holder(e.receiver, e.quantity)] } : {}),
+    }));
+    const rows = attributeBreakdown(events, {
+      budget,
+      fromSlot: 0,
+      toSlot: scenario.end,
+      version: attributionVersion,
+      minRewardPerLeaf: minReward,
+    });
+    return rows.filter((row) => row.folded).length;
+  }
+
   function currentInput(): DeployPartiesInput {
     return {
       sponsorKey: sponsorKey(),
@@ -276,6 +322,7 @@ export function createDeployReviewDialog(options: DeployReviewOptions): HTMLDial
       durationSec: Number(durationInput.value),
       maxVetoes,
       attributionVersion,
+      minRewardPerLeaf: currentMinRewardLovelace(),
     };
   }
 
@@ -322,7 +369,15 @@ export function createDeployReviewDialog(options: DeployReviewOptions): HTMLDial
     operatorKeyGroup.hidden = operatorMode !== "key";
     quorumGroup.hidden = operatorMode !== "quorum";
 
-    const check = validateDeployParties(currentInput());
+    const input = currentInput();
+    const check = validateDeployParties(input);
+    const folded = previewFoldedCount(input.budgetLovelace, input.minRewardPerLeaf);
+    foldedSummary.textContent =
+      input.minRewardPerLeaf > 0n
+        ? folded > 0
+          ? `${folded} ${folded === 1 ? "holder" : "holders"} below ${formatAda(input.minRewardPerLeaf)} ADA will be folded into eligible shares (Cardano outputs require ~1.5 ADA min UTxO).`
+          : `0 holders folded under the ${formatAda(input.minRewardPerLeaf)} ADA minimum (Cardano outputs require ~1.5 ADA min UTxO).`
+        : "Set a positive minimum reward per leaf (default 2.00 ADA) so payouts exceed Cardano's ~1.5 ADA min UTxO.";
     quorumHashOut.textContent = check.quorumScriptHash
       ? `Operator quorum script hash: ${shorten(check.quorumScriptHash, 12, 8)} (${quorumThreshold} of ${quorumSigners.length})`
       : "";
@@ -392,6 +447,10 @@ export function createDeployReviewDialog(options: DeployReviewOptions): HTMLDial
     budgetAda = Number(budgetInput.value);
     updateValidation();
   });
+  minRewardInput.addEventListener("input", () => {
+    minRewardAda = Number(minRewardInput.value);
+    updateValidation();
+  });
   disputeInput.addEventListener("input", () => {
     disputeSec = Number(disputeInput.value);
     updateValidation();
@@ -414,6 +473,7 @@ export function createDeployReviewDialog(options: DeployReviewOptions): HTMLDial
     };
     try {
       const budget = currentBudgetLovelace();
+      const minRewardPerLeaf = currentMinRewardLovelace();
       const quorum: QuorumInfo | undefined =
         operatorMode === "quorum"
           ? {
@@ -428,6 +488,7 @@ export function createDeployReviewDialog(options: DeployReviewOptions): HTMLDial
         durationSec: Number(durationInput.value),
         maxVetoes,
         attributionVersion,
+        minRewardPerLeaf,
         operatorMode,
         operatorKey: operatorMode === "key" ? operatorKey.trim().toLowerCase() : undefined,
         quorum,
@@ -442,6 +503,7 @@ export function createDeployReviewDialog(options: DeployReviewOptions): HTMLDial
           disputeSec: Number(disputeInput.value),
           durationSec: Number(durationInput.value),
           maxVetoes,
+          minRewardPerLeaf,
           label: campaignLabel.trim(),
           useQuorum: operatorMode === "quorum",
         });
@@ -518,9 +580,11 @@ export function createDeployReviewDialog(options: DeployReviewOptions): HTMLDial
       el("div", { className: "deploy-field" }, [el("label", { className: "label", textContent: "Label" }), labelInput]),
       el("div", { className: "deploy-field" }, [el("label", { className: "label", textContent: "Attribution rule" }), versionSelect]),
       el("div", { className: "deploy-field" }, [el("label", { className: "label", textContent: "Budget (ADA)" }), budgetInput]),
+      el("div", { className: "deploy-field" }, [el("label", { className: "label", textContent: "Min reward per leaf (ADA)" }), minRewardInput]),
       el("div", { className: "deploy-field" }, [el("label", { className: "label", textContent: "Dispute window (s)" }), disputeInput]),
       el("div", { className: "deploy-field" }, [el("label", { className: "label", textContent: "Duration (s)" }), durationInput]),
     ]),
+    foldedSummary,
     errorList,
     el("div", { className: "actions left" }, [signBtn]),
     resultBox,

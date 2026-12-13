@@ -21,6 +21,8 @@ export type AttributionOptions = {
   minRewardPerLeaf?: bigint;
 };
 
+export const DEFAULT_MIN_REWARD_PER_LEAF = 2_000_000n;
+
 export type AttributionEntry = {
   pkh: string;
   skh: string;
@@ -31,6 +33,7 @@ export type AttributionEntry = {
   net: bigint;
   amount: bigint;
   eligible: boolean;
+  folded?: boolean;
   weight?: bigint;
   slotsHeld?: bigint;
 };
@@ -123,10 +126,31 @@ function breakdownV1(events: LpEvent[], options: AttributionOptions): Attributio
     for (const holder of event.transfersIn ?? []) record(holder, "transferredIn");
   }
 
+  const minReward = options.minRewardPerLeaf ?? 0n;
+  assertNonNegative(minReward, "minRewardPerLeaf");
+
   const raw = [...positions.values()].map((p) => ({
     ...p,
     net: clampZero(p.minted - p.burned - p.transferredOut),
   }));
+
+  if (minReward > 0n) {
+    const weighted = raw.map((p) => ({ ...p, weight: p.net }));
+    const { amounts } = allocateWeighted(weighted, budget, minReward);
+    return weighted
+      .map((p) => {
+        const amount = amounts.get(p) ?? 0n;
+        const { weight: _w, ...rest } = p;
+        return {
+          ...rest,
+          amount,
+          eligible: amount > 0n,
+          ...(p.net > 0n && amount === 0n ? { folded: true } : {}),
+        };
+      })
+      .sort((a, b) => Number(b.eligible) - Number(a.eligible) || compare(a.pkh, b.pkh) || compare(a.skh, b.skh));
+  }
+
   const total = raw.reduce((sum, p) => sum + p.net, 0n);
 
   return raw
@@ -243,6 +267,7 @@ function breakdownV2(events: LpEvent[], options: AttributionOptions): Attributio
         ...entry,
         amount,
         eligible: amount > 0n,
+        ...(minReward > 0n && entry.weight > 0n && amount === 0n ? { folded: true } : {}),
       };
     })
     .sort((a, b) => Number(b.eligible) - Number(a.eligible) || compare(a.pkh, b.pkh) || compare(a.skh, b.skh));

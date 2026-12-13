@@ -51,10 +51,11 @@ const BASE_MANIFEST: PreprodManifestFile = {
 };
 
 describe("parseDeployArgs", () => {
-  it("parses v1 and v2 flags and optional parameters", () => {
+  it("parses v1 and v2 flags and defaults minRewardPerLeaf to 2 ADA", () => {
     const v1 = parseDeployArgs(["--v1", "--budget", "20000000", "--label", "Demo v1"]);
     expect(v1.attributionVersion).toBe(1);
     expect(v1.budget).toBe(20_000_000n);
+    expect(v1.minRewardPerLeaf).toBe(2_000_000n);
     expect(v1.label).toBe("Demo v1");
 
     const v2 = parseDeployArgs([
@@ -63,7 +64,7 @@ describe("parseDeployArgs", () => {
       "--budget",
       "50000000",
       "--min-reward",
-      "2000000",
+      "3000000",
       "--quorum",
       "--from-slot",
       "100",
@@ -71,7 +72,7 @@ describe("parseDeployArgs", () => {
       "500",
     ]);
     expect(v2.attributionVersion).toBe(2);
-    expect(v2.minRewardPerLeaf).toBe(2_000_000n);
+    expect(v2.minRewardPerLeaf).toBe(3_000_000n);
     expect(v2.useQuorum).toBe(true);
     expect(v2.fromSlot).toBe(100);
     expect(v2.toSlot).toBe(500);

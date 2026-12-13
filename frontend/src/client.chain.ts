@@ -141,6 +141,7 @@ export function breakdownRows(manifest: ResolvedAttribution, networkId = PREPROD
     net: entry.net,
     amount: entry.amount,
     eligible: entry.eligible,
+    ...(entry.folded ? { folded: true } : {}),
     ...(entry.weight === undefined ? {} : { weight: entry.weight }),
     ...(entry.slotsHeld === undefined ? {} : { slotsHeld: entry.slotsHeld }),
   }));
@@ -311,6 +312,7 @@ export class ChainCampaignClient implements CampaignClient {
             toSlot: pendingMatch.toSlot,
             budget: BigInt(pendingMatch.budget),
             attributionVersion: pendingMatch.attributionVersion,
+            ...(pendingMatch.minRewardPerLeaf === undefined ? {} : { minRewardPerLeaf: BigInt(pendingMatch.minRewardPerLeaf) }),
           },
           ...(pendingMatch.quorum ? { quorum: pendingMatch.quorum } : {}),
         },
@@ -431,6 +433,8 @@ export class ChainCampaignClient implements CampaignClient {
             fromSlot: attribution.fromSlot,
             toSlot: attribution.toSlot,
             version,
+            ...(attribution.minRewardPerLeaf === undefined ? {} : { minRewardPerLeaf: attribution.minRewardPerLeaf }),
+            foldedCount: breakdown.filter((row) => row.folded).length,
             breakdown,
           }
         : null,
@@ -453,6 +457,7 @@ export class ChainCampaignClient implements CampaignClient {
       durationSec: input.durationSec,
       maxVetoes: input.maxVetoes,
       attributionVersion: input.attributionVersion,
+      minRewardPerLeaf: input.minRewardPerLeaf,
     });
     if (!check.canSign) {
       throw new Error(check.errors[0] ?? "Invalid campaign parameters.");
@@ -484,6 +489,7 @@ export class ChainCampaignClient implements CampaignClient {
       disputeSec: input.disputeSec,
       durationSec: input.durationSec,
       maxVetoes: input.maxVetoes,
+      minRewardPerLeaf: input.minRewardPerLeaf,
       label: input.label,
       useQuorum: input.operatorMode === "quorum",
       lpUnit: session.deployment.attribution.lpUnit,
@@ -499,6 +505,7 @@ export class ChainCampaignClient implements CampaignClient {
       durationSec: input.durationSec,
       maxVetoes: input.maxVetoes,
       attributionVersion: input.attributionVersion,
+      minRewardPerLeaf: input.minRewardPerLeaf.toString(),
       lpUnit: session.deployment.attribution.lpUnit,
       fromSlot: 0,
       toSlot: tipSlot,

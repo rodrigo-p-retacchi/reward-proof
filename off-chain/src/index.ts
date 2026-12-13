@@ -6,6 +6,7 @@ export * from "./merkle.js";
 export {
   attribute,
   attributeBreakdown,
+  DEFAULT_MIN_REWARD_PER_LEAF,
   type AttributionEntry,
   type AttributionOptions,
   type AttributionVersion,

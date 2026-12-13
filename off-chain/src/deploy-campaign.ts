@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { attribute, type AttributionVersion } from "./attribution.js";
+import { attribute, DEFAULT_MIN_REWARD_PER_LEAF, type AttributionVersion } from "./attribution.js";
 import { treeFor } from "./campaign.js";
 import { fetchLpEvents } from "./chain-attribution.js";
 import { runCreate, type CampaignActions, type SignableTx } from "./cli.js";
@@ -53,7 +53,7 @@ export type DeployCampaignOptions = {
   lpUnit?: string;
   fromSlot: number;
   toSlot?: number;
-  minRewardPerLeaf?: bigint;
+  minRewardPerLeaf: bigint;
   includeTransfers?: boolean;
   useQuorum: boolean;
   manifestPath: string;
@@ -96,7 +96,7 @@ export function parseDeployArgs(argv: string[]): DeployCampaignOptions {
   let lpUnit: string | undefined;
   let fromSlot = 0;
   let toSlot: number | undefined;
-  let minRewardPerLeaf: bigint | undefined;
+  let minRewardPerLeaf: bigint = DEFAULT_MIN_REWARD_PER_LEAF;
   let includeTransfers: boolean | undefined;
   let useQuorum = false;
   let manifestPath = resolve(process.cwd(), "../deployments/preprod.json");
@@ -295,7 +295,7 @@ export async function deployAndAppend(
         toSlot,
         budget: options.budget.toString(),
         attributionVersion: options.attributionVersion,
-        ...(options.minRewardPerLeaf === undefined ? {} : { minRewardPerLeaf: options.minRewardPerLeaf.toString() }),
+        minRewardPerLeaf: options.minRewardPerLeaf.toString(),
         ...(options.includeTransfers === undefined ? {} : { includeTransfers: options.includeTransfers }),
       },
       ...(quorum ? { quorum } : {}),
@@ -327,7 +327,7 @@ export async function deployAndAppend(
       toSlot,
       budget: options.budget.toString(),
       attributionVersion: options.attributionVersion,
-      ...(options.minRewardPerLeaf === undefined ? {} : { minRewardPerLeaf: options.minRewardPerLeaf.toString() }),
+      minRewardPerLeaf: options.minRewardPerLeaf.toString(),
       ...(options.includeTransfers === undefined ? {} : { includeTransfers: options.includeTransfers }),
     },
     ...(quorum ? { quorum } : {}),

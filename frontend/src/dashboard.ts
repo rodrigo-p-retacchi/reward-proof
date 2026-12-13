@@ -817,10 +817,20 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
         ]);
       }),
     );
+    const foldedCount =
+      overview.attribution?.foldedCount ??
+      (overview.attribution?.breakdown?.filter((entry) => entry.folded).length ?? 0);
+    const minReward = overview.attribution?.minRewardPerLeaf;
+    const foldedClause =
+      foldedCount > 0
+        ? ` ${foldedCount} ${foldedCount === 1 ? "holder" : "holders"} below ${minReward !== undefined ? amountText(minReward, unit) : "the minimum"} ${foldedCount === 1 ? "was" : "were"} folded into eligible rewards (Cardano outputs require ~1.5 ADA min UTxO).`
+        : minReward !== undefined && minReward > 0n
+          ? ` Minimum reward per leaf: ${amountText(minReward, unit)} (0 holders folded; Cardano outputs require ~1.5 ADA min UTxO).`
+          : "";
     rewardsNote.textContent =
       overview.rewards.length === 0
-        ? "No rewards to show yet."
-        : "Computed from on-chain LP token history. The claimed column comes from the bitmap in the campaign datum.";
+        ? `No rewards to show yet.${foldedClause}`
+        : `Computed from on-chain LP token history. The claimed column comes from the bitmap in the campaign datum.${foldedClause}`;
 
     const sampleBreakdown = overview.attribution?.breakdown?.find((entry) => entry.eligible) ?? overview.attribution?.breakdown?.[0];
     const sampleReward = overview.rewards[0];

@@ -11,6 +11,7 @@ export type PendingDeploy = {
   durationSec: number;
   maxVetoes: number;
   attributionVersion: 1 | 2;
+  minRewardPerLeaf?: string;
   lpUnit: string;
   fromSlot: number;
   toSlot: number;
@@ -31,6 +32,7 @@ export function buildDeployCommand(opts: {
   disputeSec: number;
   durationSec: number;
   maxVetoes?: number;
+  minRewardPerLeaf?: bigint | string;
   label?: string;
   useQuorum?: boolean;
   lpUnit?: string;
@@ -45,6 +47,7 @@ export function buildDeployCommand(opts: {
     String(opts.durationSec),
   ];
   if (opts.label && opts.label.trim()) parts.push("--label", shellQuote(opts.label.trim()));
+  if (opts.minRewardPerLeaf !== undefined) parts.push("--min-reward", opts.minRewardPerLeaf.toString());
   if (opts.maxVetoes !== undefined && opts.maxVetoes !== 2) parts.push("--max-vetoes", String(opts.maxVetoes));
   if (opts.useQuorum) parts.push("--quorum");
   if (opts.lpUnit && opts.lpUnit.trim()) parts.push("--lp-unit", opts.lpUnit.trim());

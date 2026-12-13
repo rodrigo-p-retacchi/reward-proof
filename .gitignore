@@ -33,3 +33,5 @@ devnet/yaci-cli.history
 off-chain/leaves.json
 off-chain/leaves-*.json
 off-chain/campaign.json
+CLAUDE.md
+AGENTS.md

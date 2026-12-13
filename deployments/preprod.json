@@ -22,6 +22,19 @@
     ],
     "threshold": 2
   },
+  "scripts": {
+    "legacy": {
+      "policyId": "c3ea44834833e88d25563665648291aa6bfd45df66d718401c794189",
+      "address": "addr_test1wrp753yrfqe73rf92cmx2eyzjx4xhl29mandwxzqr3u5rzg6v4a5a",
+      "receiptPolicyId": "807fd8864d0517b22178a75fa2350af0d7794a91fa053eff1bfe7b24"
+    },
+    "sharded": {
+      "policyId": "44c9547878b82cd721e351674abfe3b297b37a2e92ce26ab5f5716bc",
+      "address": "addr_test1wpzvj4rc0zuze4epudgkwj4luwef0vm696fvuf4ttat3d0q6dxshc",
+      "receiptPolicyId": "ca5c8c8f3346726452ddccc9643aac045405c38b5129f75c4cab7d36",
+      "rewardAddress": "stake_test17pzvj4rc0zuze4epudgkwj4luwef0vm696fvuf4ttat3d0q69cgqj"
+    }
+  },
   "campaigns": [
     {
       "label": "Active · quorum + veto (6df71a2d…)",
@@ -50,6 +63,26 @@
         "toSlot": 141363752,
         "budget": "100000000",
         "includeTransfers": false
+      },
+      "quorum": {
+        "signers": [
+          "a24cdb1b05a9da1d68456287adeec933316a853928212334899bfa44",
+          "136ef10b19192c0499a3e507309a54f236ceefd12ee3a491e5161964",
+          "4332449e4d40d1c40230c20789e5f8b7093b9e0f78f670d442ee9135"
+        ],
+        "threshold": 2
+      }
+    },
+    {
+      "label": "Active · 16 shards · v2 + dispute (9463c1a8…)",
+      "campaignId": "9463c1a82e08eb2bd61041311cd24b2bf1fa27f61191aa1e628fec0d84fc29e3",
+      "attribution": {
+        "lpUnit": "66e79db2f7348df706229a3d033c8eb06992ecd9c2919b7539dcbef34c5044454d4f",
+        "fromSlot": 0,
+        "toSlot": 141340450,
+        "budget": "100000000",
+        "attributionVersion": 2,
+        "minRewardPerLeaf": "2000000"
       },
       "quorum": {
         "signers": [

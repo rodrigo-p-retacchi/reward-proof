@@ -20,11 +20,22 @@ export type CampaignEntry = {
   quorum?: QuorumInfo;
 };
 
+export type ScriptSet = {
+  policyId: string;
+  address: string;
+  receiptPolicyId: string;
+  rewardAddress?: string;
+};
+
 export type PreprodDeployment = {
   campaignId: string;
   settings: SettingsDeployment;
   attribution: AttributionManifest;
   quorum?: QuorumInfo;
+  scripts?: {
+    legacy: ScriptSet;
+    sharded: ScriptSet;
+  };
   campaigns?: CampaignEntry[];
 };
 
@@ -163,16 +174,43 @@ export function selectCampaignEntry(deployment: PreprodDeployment, campaignId: s
   };
 }
 
+function scriptSet(value: unknown, where: string): ScriptSet {
+  const info = record(value, where);
+  if (typeof info.policyId !== "string" || !HEX_56.test(info.policyId)) fail(`${where}.policyId must be 56 hex characters.`);
+  if (typeof info.address !== "string" || info.address.trim() === "") fail(`${where}.address must be a non-empty string.`);
+  if (typeof info.receiptPolicyId !== "string" || !HEX_56.test(info.receiptPolicyId)) {
+    fail(`${where}.receiptPolicyId must be 56 hex characters.`);
+  }
+  if (info.rewardAddress !== undefined && (typeof info.rewardAddress !== "string" || info.rewardAddress.trim() === "")) {
+    fail(`${where}.rewardAddress must be a non-empty string.`);
+  }
+  return {
+    policyId: info.policyId,
+    address: info.address,
+    receiptPolicyId: info.receiptPolicyId,
+    ...(info.rewardAddress === undefined ? {} : { rewardAddress: info.rewardAddress }),
+  };
+}
+
 export function parseDeployment(value: unknown): PreprodDeployment {
   const root = record(value, "the file");
   if (typeof root.campaignId !== "string" || !/^[0-9a-fA-F]{64}$/.test(root.campaignId)) {
     fail("campaignId must be 64 hex characters.");
   }
+  const scriptsObj = root.scripts === undefined ? undefined : record(root.scripts, "scripts");
   return {
     campaignId: root.campaignId,
     settings: settings(root.settings),
     attribution: attribution(root.attribution),
     ...(root.quorum === undefined ? {} : { quorum: quorum(root.quorum) }),
+    ...(scriptsObj === undefined
+      ? {}
+      : {
+          scripts: {
+            legacy: scriptSet(scriptsObj.legacy, "scripts.legacy"),
+            sharded: scriptSet(scriptsObj.sharded, "scripts.sharded"),
+          },
+        }),
     ...(root.campaigns === undefined ? {} : { campaigns: campaignEntries(root.campaigns) }),
   };
 }

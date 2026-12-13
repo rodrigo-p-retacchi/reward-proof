@@ -1320,6 +1320,16 @@ th {
   border-top: 1px solid var(--border);
 }
 
+.dispute-field {
+  width: 100%;
+  padding: 10px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+}
+
 .dispute-list {
   list-style: none;
   margin: var(--s3) 0 0;

@@ -93,7 +93,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
   const claimHint = el("p", { className: "hint" });
   const disputeReasonInput = el("input", {
     type: "text",
-    className: "field",
+    className: "dispute-field",
     placeholder: "Reason for dispute (hashed on chain)",
     ariaLabel: "Reason for dispute",
   });

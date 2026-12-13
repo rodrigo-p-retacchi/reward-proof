@@ -169,6 +169,65 @@ parameters: the list of signer key hashes and a threshold.
 - The campaign validator is unchanged. A script operator is authorized by a
   withdrawal from that script in the same transaction.
 
+### Sharded campaigns (`sharded_campaign` & `sharded_receipt`)
+
+To remove the single-UTxO throughput bottleneck (1 claim per block), new
+campaigns deploy on `sharded_campaign`:
+
+- **Config UTxO** (holds the campaign NFT `policy_id + campaign_id` and
+  `Config(ConfigState)` datum): stores the sponsor, operator, reward unit,
+  window timings, `shard_count` (1..64, default 16), `total_leaves_cap`,
+  `dispute_bond` (default 5 ADA), `max_disputes` (default 3), open `disputes`,
+  and `phase`.
+- **Shard UTxOs** (each holds `policy_id + blake2b_256(campaign_id || shard_index)`
+  and `Shard(ShardState)` datum): stores a contiguous leaf range
+  `[leaf_start, leaf_end)`, its exact computed min-UTxO `reserve`, its slice of
+  the reward budget, and its local claim bitmap.
+- **Claims (`ClaimShard`):** spend only the shard UTxO that owns `index` and
+  read the Config UTxO as a reference input, enabling up to `N` concurrent
+  claims per block under a single shared Merkle root. `ClaimShard` requires
+  `cfg.disputes == []`, checks the leaf proof against `cfg.phase.root`, sets
+  the local bit `index - shard.leaf_start`, pays the holder tagged with the
+  shard `OutputReference`, and optionally mints a receipt via
+  `sharded_receipt`.
+- **Config-only transitions:** `PublishShardedRoot`, `VetoSharded`,
+  `OpenDispute`, and `ResolveDispute` spend only the Config UTxO and never touch
+  the shards.
+- **Withdraw-zero batch refund (`RefundBatch` + `sharded_campaign.withdraw`):**
+  after `claim_deadline`, each shard/config spend checks only for the presence
+  of the `sharded_campaign` withdrawal credential, while the `withdraw`
+  coordinator validates sponsor authorization, deadline, and token burning once
+  per transaction. Measured on Yaci DevKit and Preprod, all 16 shards plus the
+  Config UTxO close in a single transaction (~12.8 KB, ~3.37M mem, ~1.29B cpu).
+
+### Holder disputes
+
+During the dispute window of a proposed sharded root, any holder included in
+the published Merkle root can open a dispute without relying on the sponsor:
+
+- `OpenDispute`: verifies the holder's Merkle proof, holder signature,
+  `upper <= dispute_end`, a 32-byte `reason_hash`, `len(disputes) < max_disputes`,
+  no duplicate open dispute by the same holder, and locks `dispute_bond`
+  lovelace (default 5 ADA) into the Config UTxO.
+- While `cfg.disputes` is non-empty, `ClaimShard` rejects all claims across
+  every shard.
+- `ResolveDispute` (authorized by the operator / 2-of-3 quorum):
+  - `uphold = True`: removes the dispute, returns `dispute.bond` to the
+    holder's address tagged with the Config `OutputReference`, and transitions
+    `phase` to `Vetoed` so a corrected root can be published.
+  - `uphold = False`: removes the dispute and keeps `dispute.bond` inside the
+    Config UTxO (added to campaign budget); once `disputes == []`, claims
+    unblock.
+
+### Minimum reward per leaf (`minRewardPerLeaf`)
+
+Because Cardano ledger outputs require ~1.5 ADA minimum UTxO (with a receipt),
+new campaigns default `minRewardPerLeaf` to `2_000_000` lovelace (2 ADA). In
+off-chain attribution (`v1` and `v2`), any holder whose raw share is below
+`minRewardPerLeaf` is dropped iteratively and their weight is redistributed
+among remaining eligible holders before floor rounding. Legacy `v1` manifests
+without `minRewardPerLeaf` remain byte-identical.
+
 ## Invariants
 
 1. One campaign NFT per seed. It never leaves the campaign state.
@@ -197,17 +256,17 @@ parameters: the list of signer key hashes and a threshold.
   the leaf amounts add up to `total_amount`. Anyone can recompute the root, and
   the sponsor vetoes a wrong one. After the last veto, the next root stands.
 - A claim pays at most the budget above `reserve`.
-- One campaign UTxO allows one claim per block.
+- One campaign UTxO allows one claim per block on the legacy `campaign`
+  validator; new campaigns on `sharded_campaign` split the budget across `N`
+  contiguous shard UTxOs (default `N = 16`), allowing up to `N` concurrent
+  claims per block while keeping legacy preprod campaigns readable.
 - `total_leaves` is limited to 16384.
-- The bitmap grows with `total_leaves`, and so does the minimum ADA of the
-  campaign output: about 2 ADA for a few leaves, 2.6 ADA for 1000, 4.8 ADA
-  for 5000 and 11.1 ADA for 16384. In an ADA campaign the reserve must cover
-  it. The off-chain code refuses to publish a root when the reserve is too
-  small. If it did, claims would fail, and the sponsor would still get the
-  funds back with the refund after the deadline.
+- On the legacy validator, the bitmap grows with `total_leaves` inside one
+  output; on `sharded_campaign`, each shard stores only its slice bitmap and
+  uses an exact ledger-computed min-UTxO reserve (~1.7–2.0 ADA per shard).
 - A small ADA reward is raised to the minimum ADA of the payout output (about
-  1.5 ADA with a receipt). The campaign releases only the leaf amount; the
-  wallet that submits the claim pays the difference.
+  1.5 ADA with a receipt). Setting `minRewardPerLeaf` (default 2 ADA on new
+  campaigns) folds dust shares into eligible rewards before publishing the root.
 - The chain checks the proof against `total_leaves`, not the count of the
   real tree. A true root published with a wrong `total_leaves` blocks the
   claims. The root check in the frontend compares the leaf count too, so the
@@ -248,4 +307,5 @@ parameters: the list of signer key hashes and a threshold.
 ## Implementation
 
 `on-chain/validators/campaign.ak`, `on-chain/validators/receipt.ak`,
+`on-chain/validators/sharded_campaign.ak`, `on-chain/validators/sharded_receipt.ak`,
 `on-chain/validators/quorum.ak` and `on-chain/lib/reward_proof/`.

@@ -18,11 +18,11 @@ stateDiagram-v2
 
 
 
-1. A sponsor funds a campaign with a reward budget.
-2. An operator computes the reward split off-chain, reproducibly, and publishes its Merkle root on-chain.
-3. During a dispute window the sponsor can veto the root.
-4. Once the window closes, each user claims their own reward with an on-chain Merkle proof.
-5. After the claim deadline the sponsor takes back whatever was not claimed.
+1. A sponsor funds a campaign with a reward budget (split across `N` shard UTxOs, default `N = 16`, plus one Config UTxO).
+2. An operator (single key or 2-of-3 quorum) computes the reward split off-chain (`v2` time-weighted LP × slots, with a `2 ADA` default `minRewardPerLeaf`) and publishes its Merkle root on the Config UTxO.
+3. During the dispute window, the sponsor can veto the root OR any eligible holder can open a bonded dispute (default `5 ADA` bond + reason hash), pausing claims until the quorum upholds (bond returned, root replaced) or rejects (bond added to budget).
+4. Once the window closes with no open disputes, each user claims from their leaf's shard UTxO (reading Config as a reference input, allowing up to `N` claims per block) with an on-chain Merkle proof and claim receipt.
+5. After the claim deadline, the sponsor takes back unclaimed funds and reserves via a withdraw-zero batch refund (closing all 16 shards + Config in a single transaction).
 
 ## Problem
 
@@ -54,29 +54,22 @@ Here is what reward-proof changes:
 
 ## Limits
 
-A claim payout requires enough ADA to meet the ledger minimum for its serialized output. Around 1.5 ADA is a planning estimate. The actual minimum depends on the assets, datum and protocol parameters.
+A claim payout requires enough ADA to meet the ledger minimum for its serialized output (around 1.5 ADA with a receipt). New campaigns set `minRewardPerLeaf` to 2 ADA by default and fold smaller dust shares into eligible rewards before publishing, showing the folded holder count on the review screen and rewards table.
 
-
-- Validator bugs could lock or leak funds. Mitigated by audits, testnet runs and the sponsor refund path, but not removed.
-- A wrong attribution that the sponsor does not veto in time is final for that campaign.
-- Holders can check every payout, but only the sponsor can veto, so the design assumes the sponsor and operator do not collude.
-- Attribution v1 (used on the live preprod campaigns) counts net LP without time-weighting; attribution v2 (`attributionVersion: 2`, now implemented in off-chain and frontend) removes "mint just before the cut" gaming while keeping all v1 campaigns verifiable.
-- The current client waits for each spend of the shared campaign UTxO before building the next claim. At one claim per block and a modeled 20 seconds per block, that is about 180 claims/hour, which works for hundreds of users but requires sharded UTxOs for tens of thousands.
-- The operator role is a point of trust and failure: it may not publish, or publish late. A campaign can name a quorum as operator, such as 2 of 3 signers, so no single key can publish a root. The sponsor refund path covers an operator that never publishes.
-- A hostile sponsor can delay payouts with vetoes, up to `max_vetoes` times, but cannot avoid them as long as the operator publishes within one dispute window after each veto: a campaign must be created with a claim deadline that leaves room for every veto, a new root and the claim window, and after the last veto the next root stands. Holders can read the terms on chain before they take part.
-- Assumption: claim fees stay low enough that small rewards are still worth claiming.
+- Validator bugs could lock or leak funds. Mitigated by unit tests, property tests, Yaci devnet E2E runs, and the sponsor refund path, but an external security audit is still required before mainnet.
+- On sharded campaigns, eligible holders can lock a 5 ADA bond during the dispute window to pause claims until the quorum resolves the dispute (capped at 3 open disputes to bound griefing). Because the quorum resolves disputes and publishes roots, independent watcher signers are still needed so a compromised quorum cannot dismiss a valid dispute.
+- Attribution v2 (`LP × slots`) removes "mint just before the cut" gaming and is deployed live on preprod alongside verifiable legacy v1 campaigns. The current preprod demo still uses a self-minted LP token rather than a live DEX pool contract.
+- Sharded campaigns (`N = 16` default) lift claim throughput from 1 claim/block to up to 16 claims/block (500 holders in ~10m 40s; 16,000 holders in ~5h 33m instead of ~3.7 days), and the withdraw-zero coordinator closes all 16 shards + Config in one refund transaction (~12.8 KB, ~3.37M mem, ~1.29B cpu). Larger campaigns (up to 64 shards) refund in multiple batches of up to 16 shards.
+- A hostile sponsor can delay payouts with vetoes up to `max_vetoes` times, but cannot run out the clock as long as the operator publishes within one dispute window after each veto: creation reserves time for every veto round plus `min_claim_window`.
 - Adoption depends on sponsors moving away from manual distribution.
 
 ## Status
 
-Five campaigns ran on Cardano preprod: three on the initial validator (covering wrong-root veto, republish, browser + CLI claims, and receipts) and two on the current validator with a 2-of-3 quorum operator (one settled with both claims and receipts, and the current active campaign with wrong-root veto, quorum republish, transfer-adjusted attribution, and an open claim). Every script address, policy ID, and transaction hash is listed in the README.
+Six campaigns ran on Cardano preprod across both validators: five on the legacy single-UTxO validator (covering wrong-root veto, 2-of-3 quorum publish, receipts, and transfer-adjusted v1 attribution, with legacy campaigns kept readable in the frontend) and the new 16-shard `sharded_campaign` deployment (`9463c1a8…`) running `v2` time-weighted attribution, `minRewardPerLeaf = 2 ADA`, 2-of-3 quorum root publish, a real 5 ADA holder dispute upheld by the quorum, republish, shard claim with receipt, plus a live 16-shard withdraw-zero batch refund. Every script address, policy ID, and transaction hash is listed in the README and `deployments/preprod.json`.
 
 ## Next steps
 
-- Let the quorum signers be a DAO or an independent set of watchers, and add a signer rotation process.
-
-- DEX integration: compute rewards directly from DEX activity such as liquidity provision.
-- Sharded budgets: split large campaigns across several budget outputs so many users can claim at the same time.
-- Extend attribution to time-weighted liquidity (TWAP) and live DEX pool contracts.
-- Run a pilot campaign with a real DEX partner on preprod.
-- External audit before mainnet.
+- External security audit of `sharded_campaign`, `sharded_receipt`, and `quorum` before mainnet.
+- Replace the demo LP token with a live DEX pool integration (Minswap / Splash / SundaeSwap) on preprod and mainnet.
+- Move quorum signers to independent watchers / DAO treasuries with a signer rotation process.
+- Run a pilot campaign with a Cardano DEX partner.

@@ -9,7 +9,8 @@ export async function fakeWallet(page: Page): Promise<void> {
         icon: "",
         apiVersion: "1",
         enable: async () => ({ getNetworkId: async () => 0 }),
-        isEnabled: async () => false,
+        // Like a real wallet: once the site was allowed (the app remembers that choice), it stays allowed across reloads.
+        isEnabled: async () => localStorage.getItem("reward-proof.wallet") === "lace",
       },
     };
   });

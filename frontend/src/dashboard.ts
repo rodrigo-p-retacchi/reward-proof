@@ -62,6 +62,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
   const bar = el("div", { className: "bar" }, [barFill]);
   const budgetLegend = el("dl", { className: "budget-tiles" });
   const progressLine = el("div", { className: "label" });
+  const shardLine = el("div", { className: "label shard-info", hidden: true });
   const disputeValue = el("div", { className: "value", textContent: "…" });
   const disputeNote = el("div", { className: "label" });
   const deadlineValue = el("div", { className: "value", textContent: "…" });
@@ -193,7 +194,9 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
           bigNumber,
           subLine,
           bar,
-          progressLine, budgetLegend,
+          progressLine,
+          shardLine,
+          budgetLegend,
         ]),
         el("div", { className: "timers" }, [
           el("div", { className: "timer" }, [
@@ -989,7 +992,8 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
       bigNumber.textContent = "…";
       lead.textContent = defaultLead;
       for (const node of [disputeValue, deadlineValue, operatorValue]) node.textContent = "…";
-      for (const node of [subLine, budgetLegend, progressLine, disputeNote, deadlineNote, operatorNote, operatorSigners, rewardsBody, rewardsNote, activityList]) node.replaceChildren();
+      for (const node of [subLine, budgetLegend, progressLine, shardLine, disputeNote, deadlineNote, operatorNote, operatorSigners, rewardsBody, rewardsNote, activityList]) node.replaceChildren();
+      shardLine.hidden = true;
       computedCard.hidden = true;
       barFill.style.width = "0%";
       contractLink.removeAttribute("href");
@@ -1042,6 +1046,13 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     budgetLegend.replaceChildren(tile("Claimed", claimedSum), tile("Unclaimed", refundable ? 0n : pending), tile("Refundable", refundable));
     bar.dataset.refundable = String(refundable > 0n);
     progressLine.textContent = overview.rewards.length ? `${claimedCount} of ${overview.rewards.length} holders claimed` : "No root published yet";
+    if (overview.sharded) {
+      shardLine.hidden = false;
+      shardLine.textContent = `Sharded: ${overview.sharded.activeShards} of ${overview.sharded.shardCount} active shards · up to ${overview.sharded.shardCount} claims per block`;
+    } else {
+      shardLine.hidden = true;
+      shardLine.textContent = "";
+    }
 
     if (campaign.disputeEnd === null) {
       disputeValue.textContent = "Not started";

@@ -14,6 +14,7 @@ use reward_proof/bitmap
 use reward_proof/campaign
 use reward_proof/merkle.{no_stake}
 use reward_proof/quorum
+use reward_proof/sharded_scenario
 use reward_proof/types.{
   CampaignDatum, Claim, Funded, Proposed, PublishRoot, Refund, SpendRedeemer,
   Veto, Vetoed,
@@ -1134,6 +1135,8 @@ pub fn scenario_check(action: Int, prior: Int) -> Void {
           5_000,
           6_000,
         )
+      5 -> sharded_scenario.scenario_dispute(prior)
+      6 -> sharded_scenario.scenario_dispute(3)
       _ -> False
     }
   Void

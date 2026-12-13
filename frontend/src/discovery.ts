@@ -1,4 +1,4 @@
-import { decodeDatum, type CampaignDatum } from "reward-proof-off-chain";
+import { decodeDatum, decodeShardedDatum, type CampaignDatum, type ConfigState } from "reward-proof-off-chain";
 
 import type { CampaignChoice } from "./client.js";
 import type { PreprodDeployment } from "./deployment.js";
@@ -14,16 +14,20 @@ export type AddressUtxoRow = {
 
 export type DiscoveredCampaign = {
   campaignId: string;
-  datum: CampaignDatum;
+  phase: CampaignDatum["phase"]["kind"];
+  sharded?: boolean;
+  shardCount?: number;
+  datum?: CampaignDatum;
+  config?: ConfigState;
   txHash: string;
   outputIndex: number;
 };
 
 const MAX_DISCOVERY_PAGES = 5;
 
-function phaseTag(datum: CampaignDatum): string {
-  if (datum.phase.kind === "funded") return "Funded";
-  if (datum.phase.kind === "vetoed") return "Vetoed";
+function phaseTag(phase: CampaignDatum["phase"]["kind"]): string {
+  if (phase === "funded") return "Funded";
+  if (phase === "vetoed") return "Vetoed";
   return "Proposed";
 }
 
@@ -56,6 +60,8 @@ export function parseDiscoveredUtxos(
     seen.add(campaignId);
     found.push({
       campaignId,
+      phase: datum.phase.kind,
+      sharded: false,
       datum,
       txHash: row.tx_hash,
       outputIndex: row.output_index,
@@ -63,6 +69,59 @@ export function parseDiscoveredUtxos(
   }
 
   return found;
+}
+
+export function parseDiscoveredShardedUtxos(
+  rows: AddressUtxoRow[],
+  policyId: string,
+): DiscoveredCampaign[] {
+  const prefix = policyId.toLowerCase();
+  const seen = new Set<string>();
+  const found: DiscoveredCampaign[] = [];
+
+  for (const row of rows) {
+    if (!row.inline_datum) continue;
+    let decoded: ReturnType<typeof decodeShardedDatum>;
+    try {
+      decoded = decodeShardedDatum(row.inline_datum);
+    } catch {
+      continue;
+    }
+    if (decoded.kind !== "config") continue;
+    const campaignId = decoded.state.campaignId.toLowerCase();
+    const expectedUnit = prefix + campaignId;
+    const hasNft = row.amount.some((a) => a.unit.toLowerCase() === expectedUnit && a.quantity === "1");
+    if (!hasNft || seen.has(campaignId)) continue;
+    seen.add(campaignId);
+    found.push({
+      campaignId,
+      phase: decoded.state.phase.kind,
+      sharded: true,
+      shardCount: decoded.state.shardCount,
+      config: decoded.state,
+      txHash: row.tx_hash,
+      outputIndex: row.output_index,
+    });
+  }
+
+  return found;
+}
+
+export async function discoverShardedCampaignsFromChain(
+  fetcher: { get: (path: string) => Promise<unknown> },
+  contractAddress: string,
+  policyId: string,
+): Promise<DiscoveredCampaign[]> {
+  const rows: AddressUtxoRow[] = [];
+  for (let page = 1; page <= MAX_DISCOVERY_PAGES; page++) {
+    const batch = (await fetcher.get(
+      `addresses/${contractAddress}/utxos?page=${page}&count=100`,
+    )) as AddressUtxoRow[];
+    if (!Array.isArray(batch) || batch.length === 0) break;
+    rows.push(...batch);
+    if (batch.length < 100) break;
+  }
+  return parseDiscoveredShardedUtxos(rows, policyId);
 }
 
 export async function discoverCampaignsFromChain(
@@ -115,7 +174,7 @@ export function mergeCampaignChoices(
     const label =
       seedLabels.get(key) ??
       pendingMatch?.label ??
-      `On-chain · ${phaseTag(item.datum)} (${shorten(item.campaignId, 8, 0)})`;
+      `${item.sharded ? `Sharded (${item.shardCount ?? 16}x)` : "On-chain"} · ${phaseTag(item.phase)} (${shorten(item.campaignId, 8, 0)})`;
     choices.push({ id: item.campaignId, label });
   }
 

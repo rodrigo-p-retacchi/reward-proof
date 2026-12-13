@@ -54,6 +54,8 @@ function createLazyClient(): CampaignClient {
     confirmClaim: (hash, update) => ready().then(c => c.confirmClaim!(hash, update)),
     createCampaign: (input) => ready().then((c) => c.createCampaign!(input)),
     loadSeedDeployment: () => ready().then((c) => c.loadSeedDeployment!()),
+    openDispute: (reason) => ready().then((c) => c.openDispute!(reason)),
+    resolveDispute: (index, uphold, cosigners) => ready().then((c) => c.resolveDispute!(index, uphold, cosigners)),
     claim: () => ready().then((c) => c.claim()),
     veto: () => ready().then((c) => c.veto()),
     refund: () => ready().then((c) => c.refund()),

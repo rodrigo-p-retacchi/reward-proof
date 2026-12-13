@@ -1,5 +1,5 @@
 import { pubKeyAddress, serializeAddressObj } from "@meshsdk/core";
-import { bitmapIsSet, NO_STAKE, type CampaignDatum, type RewardLeaf } from "reward-proof-off-chain";
+import { bitmapIsSet, NO_STAKE, type CampaignDatum, type ConfigState, type RewardLeaf } from "reward-proof-off-chain";
 import type { RewardRow } from "./client.js";
 
 export function addressOf(leaf: Pick<RewardLeaf, "pkh" | "skh">, networkId: number): string {
@@ -18,7 +18,7 @@ export function rewardRows(leaves: RewardLeaf[], datum: CampaignDatum, networkId
   }));
 }
 
-export function newlyClaimed(prev: CampaignDatum, next: CampaignDatum): number | null {
+export function newlyClaimed(prev: { claimed: string }, next: { claimed: string }): number | null {
   if (prev.claimed.length !== next.claimed.length) return null;
   let added: number | null = null;
   const bits = next.claimed.length * 4;
@@ -42,6 +42,18 @@ export function describeStep(prev: CampaignDatum | null, next: CampaignDatum | n
     if (index !== null) return `Reward claimed (leaf ${index})`;
   }
   return "Campaign updated";
+}
+
+export function describeShardedConfigStep(prev: ConfigState | null, next: ConfigState | null): string {
+  if (next === null) return "Refunded to the sponsor";
+  if (prev === null) return "Campaign created and funded";
+  if (next.disputes.length > prev.disputes.length) return "Holder dispute opened";
+  if (next.disputes.length < prev.disputes.length) {
+    return next.phase.kind === "vetoed" ? "Dispute upheld (root replaced)" : "Dispute rejected (bond added to budget)";
+  }
+  if (next.phase.kind === "vetoed") return "Root vetoed by the sponsor";
+  if (next.phase.kind === "proposed" && prev.phase.kind !== "proposed") return "Root published";
+  return "Campaign config updated";
 }
 
 export { shorten } from "./format.js";

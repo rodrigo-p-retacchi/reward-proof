@@ -10,7 +10,7 @@ export const presets = {
   veto: "Republish between vetoes and test the sponsor's two-veto limit.",
   quorum: "Try one approval, then meet the two-of-three threshold.",
   refund: "Refund the remaining budget after the deadline with unclaimed leaves.",
-  throughput: "Model 500 individual claims at one claim per block.",
+  throughput: "Compare 500 and 16,000 claims at 1 per block (N = 1) vs 16 shards (N = 16).",
 } as const;
 export type Preset = keyof typeof presets;
 
@@ -22,8 +22,21 @@ export const titles: Record<Preset, string> = {
   veto: "Veto limit",
   quorum: "Quorum threshold",
   refund: "Refund after deadline",
-  throughput: "500 claims",
+  throughput: "Sharded throughput (N=1 vs N=16)",
 };
+
+export function throughputEstimate(holders: number, shards: number, blockSec = 20): { blocks: number; seconds: number; label: string } {
+  const blocks = Math.ceil(holders / Math.max(1, shards));
+  const seconds = blocks * blockSec;
+  if (seconds >= 86_400) {
+    return { blocks, seconds, label: `${blocks.toLocaleString("en-US")} blocks (~${(seconds / 86_400).toFixed(1)} days)` };
+  }
+  const hours = Math.floor(seconds / 3600);
+  const mins = Math.floor((seconds % 3600) / 60);
+  const secs = seconds % 60;
+  const time = hours > 0 ? `${hours}h ${mins}m` : `${mins}m ${secs}s`;
+  return { blocks, seconds, label: `${blocks.toLocaleString("en-US")} blocks (~${time})` };
+}
 
 const mint = (holder: number, slot: number): PositionEvent => ({ holder, slot, kind: "mint", quantity: 100, receiver: 0 });
 export function example(id: Preset): Scenario {
@@ -118,20 +131,36 @@ export function stepsFor(id: Preset, scenario: Scenario): Step[] {
     return steps;
   }
   if (id === "throughput") {
+    const t500x1 = throughputEstimate(500, 1);
+    const t500x16 = throughputEstimate(500, 16);
+    const t16kx1 = throughputEstimate(16_000, 1);
+    const t16kx16 = throughputEstimate(16_000, 16);
+    const summaryChanges: StepChange[] = [
+      { label: "500 holders (N = 1 → N = 16)", before: t500x1.label, after: t500x16.label },
+      { label: "16,000 holders (N = 1 → N = 16)", before: t16kx1.label, after: t16kx16.label },
+    ];
+    steps[0] = {
+      ...steps[0]!,
+      sentence: `Sharding splits the budget across 16 UTxOs (Config as reference input): 500 holders drop from ${t500x1.label} to ${t500x16.label}; 16,000 holders drop from ${t16kx1.label} to ${t16kx16.label}.`,
+      changes: summaryChanges,
+    };
     for (const leaf of leaves) {
       const passed = verifyProof(leaf, tree!.proofFor(leaf.index), tree!.root);
       if (passed) {
         balance -= leaf.amount;
         bitmap = bitmapSet(bitmap, leaf.index);
       }
+      const shardIdx = leaf.index % 16;
+      const shardedBlock = Math.floor(leaf.index / 16) + 1;
       steps.push({
-        label: `Modeled block ${leaf.index + 1} · claim leaf ${leaf.index}`,
+        label: `Modeled block ${shardedBlock} (N=16) · shard ${shardIdx} · claim leaf ${leaf.index}`,
         passed,
-        reason: "Merkle membership check · modeled block schedule",
+        reason: `Shard ${shardIdx} spends independently with Config as reference input · N=1 takes block ${leaf.index + 1}, N=16 takes block ${shardedBlock}`,
         balance,
         bitmap,
-        sentence: `In block ${leaf.index + 1}, ${holderName(holderOfKey(leaf.pkh))} claims ${ada(leaf.amount)}.`,
+        sentence: `With N = 16 shards, ${holderName(holderOfKey(leaf.pkh))} claims ${ada(leaf.amount)} on shard ${shardIdx} in block ${shardedBlock} (vs block ${leaf.index + 1} with N = 1).`,
         rule: RULES.merkle,
+        changes: leaf.index === leaves.length - 1 ? summaryChanges : [],
       });
     }
     return steps;

@@ -1,6 +1,7 @@
 export * from "./contract.js";
 export * from "./settings.js";
 export * from "./campaign.js";
+export * from "./sharded.js";
 export * from "./quorum.js";
 export * from "./merkle.js";
 export {

@@ -1,9 +1,9 @@
 import { serializeData } from "@meshsdk/core";
 import { describe, expect, it } from "vitest";
-import { datumToData, type CampaignDatum } from "reward-proof-off-chain";
+import { datumToData, shardedDatumToData, type CampaignDatum, type ShardedDatum } from "reward-proof-off-chain";
 
 import type { PreprodDeployment } from "./deployment.js";
-import { discoverCampaignsFromChain, mergeCampaignChoices, parseDiscoveredUtxos, type AddressUtxoRow } from "./discovery.js";
+import { discoverCampaignsFromChain, mergeCampaignChoices, parseDiscoveredShardedUtxos, parseDiscoveredUtxos, type AddressUtxoRow } from "./discovery.js";
 import {
   buildDeployCommand,
   loadPendingDeploys,
@@ -131,7 +131,7 @@ describe("on-chain campaign discovery", () => {
 
     expect(calls).toEqual(["addresses/addr_test1script/utxos?page=1&count=100"]);
     expect(discovered.map((c) => c.campaignId)).toEqual([SEED_ID, CHAIN_NEW_ID]);
-    expect(discovered[1]!.datum.phase.kind).toBe("vetoed");
+    expect(discovered[1]!.datum?.phase.kind).toBe("vetoed");
   });
 
   it("merges seed records, newly discovered chain campaigns, and unindexed pending deploys", () => {
@@ -216,5 +216,64 @@ describe("on-chain campaign discovery", () => {
     // Once discovered on chain: pruned from localStorage
     expect(pruneIndexedDeploys(new Set([SEED_ID, CHAIN_NEW_ID]), storage)).toEqual([]);
     expect(storage.getItem(PENDING_DEPLOYS_KEY)).toBeNull();
+  });
+
+  it("discovers sharded Config UTxOs and skips Shard UTxOs", () => {
+    const SHARDED_POLICY = "44c9547878b82cd721e351674abfe3b297b37a2e92ce26ab5f5716bc";
+    const SHARDED_ID = "aa".repeat(32);
+    const configDatum: ShardedDatum = {
+      kind: "config",
+      state: {
+        campaignId: SHARDED_ID,
+        sponsor: { kind: "key", hash: SPONSOR },
+        operator: { kind: "key", hash: SPONSOR },
+        rewardPolicy: "",
+        rewardName: "",
+        configReserve: 2_500_000n,
+        disputeWindow: 600_000,
+        minClaimWindow: 3_600_000,
+        claimDeadline: 1_900_000_000_000,
+        maxVetoes: 2,
+        vetoes: 0,
+        shardCount: 16,
+        totalLeavesCap: 16_384,
+        disputeBond: 5_000_000n,
+        maxDisputes: 3,
+        disputes: [],
+        phase: { kind: "funded" },
+      },
+    };
+    const shardDatum: ShardedDatum = {
+      kind: "shard",
+      state: {
+        campaignId: SHARDED_ID,
+        shardIndex: 0,
+        leafStart: 0,
+        leafEnd: 1024,
+        reserve: 1_900_000n,
+        claimed: "00".repeat(128),
+      },
+    };
+    const found = parseDiscoveredShardedUtxos(
+      [
+        {
+          tx_hash: "11".repeat(32),
+          output_index: 0,
+          amount: [{ unit: "lovelace", quantity: "2500000" }, { unit: SHARDED_POLICY + SHARDED_ID, quantity: "1" }],
+          inline_datum: serializeData(shardedDatumToData(configDatum)),
+        },
+        {
+          tx_hash: "11".repeat(32),
+          output_index: 1,
+          amount: [{ unit: "lovelace", quantity: "5000000" }, { unit: SHARDED_POLICY + "bb".repeat(32), quantity: "1" }],
+          inline_datum: serializeData(shardedDatumToData(shardDatum)),
+        },
+      ],
+      SHARDED_POLICY,
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0]!.campaignId).toBe(SHARDED_ID);
+    expect(found[0]!.sharded).toBe(true);
+    expect(found[0]!.shardCount).toBe(16);
   });
 });

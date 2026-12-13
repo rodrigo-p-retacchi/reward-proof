@@ -77,6 +77,21 @@ export type CreateCampaignResult = {
   pending: PendingDeploy;
 };
 
+export type OpenDisputeView = {
+  holderPkh: string;
+  holderSkh: string;
+  reasonHash: string;
+  bond: bigint;
+};
+
+export type ShardedOverview = {
+  shardCount: number;
+  activeShards: number;
+  disputeBond: bigint;
+  maxDisputes: number;
+  disputes: OpenDisputeView[];
+};
+
 export type Overview = {
   outputRef?: string;
   campaignUnit?: string;
@@ -87,6 +102,7 @@ export type Overview = {
   historyStatus?: "complete" | "partial" | "unavailable";
   activity: ActivityRow[];
   contractAddress: string;
+  sharded?: ShardedOverview;
   attribution: {
     lpUnit: string;
     eventHashes?: string[];
@@ -152,6 +168,8 @@ export interface CampaignClient {
   confirmClaim?(hash: string, update: (n: number, blockTime?: number) => void): Promise<void>;
   createCampaign?(input: CreateCampaignInput): Promise<CreateCampaignResult>;
   loadSeedDeployment?(): Promise<PreprodDeployment>;
+  openDispute?(reasonText: string): Promise<string>;
+  resolveDispute?(disputeIndex: number, uphold: boolean, cosigners: string[]): Promise<string>;
   claim(): Promise<string>;
   veto(): Promise<string>;
   refund(): Promise<string>;

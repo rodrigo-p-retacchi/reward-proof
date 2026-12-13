@@ -1,3 +1,5 @@
+import { blake2b } from "@noble/hashes/blake2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import { BlockfrostProvider, type BrowserWallet, deserializeAddress, type BuiltTx, type UTxO } from "@meshsdk/core";
 import {
   attribute,
@@ -6,13 +8,25 @@ import {
   CampaignContract,
   chainTime,
   decodeDatum,
+  decodeShardedDatum,
+  DEFAULT_DISPUTE_BOND,
+  DEFAULT_MAX_DISPUTES,
+  DEFAULT_REFUND_BATCH_SIZE,
+  DEFAULT_SHARD_COUNT,
   fetchLpEvents,
   claimable,
+  isLeafClaimedInShard,
   NO_STAKE,
   rewardUnit,
   settingsRefFor,
+  shardClaimable,
+  ShardedCampaignContract,
+  shardedRewardUnit,
+  shardForLeaf,
+  shardTokenName,
   treeFor,
   type CampaignDatum,
+  type ConfigState,
   type RewardLeaf,
   quorumScript,
   submitOnce,
@@ -21,9 +35,9 @@ import type { ActivityRow, BreakdownRow, Campaign, CampaignClient, ClaimEvidence
 import { waitForClaim } from "./confirmation.js";
 import { checkClaim, type ChainBlock, type ChainTx } from "./claim-check.js";
 import { validateDeployParties } from "./deploy-review.js";
-import { discoverCampaignsFromChain, mergeCampaignChoices, type DiscoveredCampaign } from "./discovery.js";
+import { discoverCampaignsFromChain, discoverShardedCampaignsFromChain, mergeCampaignChoices, type DiscoveredCampaign } from "./discovery.js";
 import { buildDeployCommand, loadPendingDeploys, pruneIndexedDeploys, savePendingDeploy, type PendingDeploy } from "./pending-deploy.js";
-import { addressOf, describeStep, rewardRows } from "./overview.js";
+import { addressOf, describeShardedConfigStep, describeStep, rewardRows } from "./overview.js";
 import { loadDeployment, selectCampaignEntry, type AttributionManifest, type PreprodDeployment, type QuorumInfo } from "./deployment.js";
 import { witnessSignersFromTxCbor } from "./tx-signers.js";
 import { walletDisplayName } from "./wallet.js";
@@ -59,7 +73,13 @@ export type ChainClientOptions = {
 
 type Identity = { pkh: string; skh: string };
 
-type Session = { wallet: BrowserWallet; deployment: PreprodDeployment; contract: CampaignContract; identity: Identity };
+type Session = {
+  wallet: BrowserWallet;
+  deployment: PreprodDeployment;
+  contract: CampaignContract;
+  sharded: ShardedCampaignContract;
+  identity: Identity;
+};
 
 type ActivityStep = { next: CampaignDatum | null };
 
@@ -153,7 +173,7 @@ export function leafOf(leaves: RewardLeaf[], identity: Identity): RewardLeaf | u
 
 export function recomputeRoot(
   manifest: ResolvedAttribution,
-  datum: CampaignDatum,
+  datum: Pick<CampaignDatum, "phase">,
 ): Required<RootCheck> {
   if (datum.phase.kind !== "proposed") throw new Error("No root has been published for this campaign.");
   const leaves = attributedLeaves(manifest);
@@ -194,7 +214,7 @@ export class ChainCampaignClient implements CampaignClient {
   private session: Session | null = null;
   private selectedCampaignId: string | null = null;
   private readonly attributions = new Map<string, Promise<ResolvedAttribution>>();
-  private viewer: Promise<{ deployment: PreprodDeployment; contract: CampaignContract }> | null = null;
+  private viewer: Promise<{ deployment: PreprodDeployment; contract: CampaignContract; sharded: ShardedCampaignContract }> | null = null;
   private manifest: Promise<PreprodDeployment> | null = null;
   private discovered: Promise<DiscoveredCampaign[]> | null = null;
   private readonly steps = new Map<string, ActivityStep>();
@@ -223,14 +243,22 @@ export class ChainCampaignClient implements CampaignClient {
     const { pubKeyHash, stakeCredentialHash } = deserializeAddress(address);
     if (!pubKeyHash) throw new Error("The wallet address has no payment key.");
     const deployment = selectCampaignEntry(await this.deployment(), this.selectedCampaignId);
+    const settings = settingsRefFor(deployment.settings, PREPROD_NETWORK_ID);
     const contract = new CampaignContract({
       provider: this.provider,
       network: NETWORK,
       wallet,
-      settings: settingsRefFor(deployment.settings, PREPROD_NETWORK_ID),
+      settings,
       ttlMs: TX_TTL_MS,
     });
-    this.session = { wallet, deployment, contract, identity: { pkh: pubKeyHash, skh: stakeCredentialHash || NO_STAKE } };
+    const sharded = new ShardedCampaignContract({
+      provider: this.provider,
+      network: NETWORK,
+      wallet,
+      settings,
+      ttlMs: TX_TTL_MS,
+    });
+    this.session = { wallet, deployment, contract, sharded, identity: { pkh: pubKeyHash, skh: stakeCredentialHash || NO_STAKE } };
     return address;
   }
 
@@ -273,16 +301,21 @@ export class ChainCampaignClient implements CampaignClient {
     return this.deployment();
   }
 
-  private discoveredCampaigns(contract: CampaignContract, force = false): Promise<DiscoveredCampaign[]> {
+  private discoveredCampaigns(
+    contract: CampaignContract,
+    sharded: ShardedCampaignContract,
+    force = false,
+  ): Promise<DiscoveredCampaign[]> {
     if (force) this.discovered = null;
-    this.discovered ??= discoverCampaignsFromChain(
-      this.provider,
-      contract.scripts.address,
-      contract.scripts.policyId,
-    ).catch(() => {
-      this.discovered = null;
-      return [];
-    });
+    this.discovered ??= Promise.all([
+      discoverCampaignsFromChain(this.provider, contract.scripts.address, contract.scripts.policyId).catch(() => []),
+      discoverShardedCampaignsFromChain(this.provider, sharded.scripts.address, sharded.scripts.policyId).catch(() => []),
+    ])
+      .then(([legacy, next]) => [...legacy, ...next])
+      .catch(() => {
+        this.discovered = null;
+        return [];
+      });
     return this.discovered;
   }
 
@@ -337,7 +370,11 @@ export class ChainCampaignClient implements CampaignClient {
       if (found) onCampaign?.(toCampaign(campaignId, found.datum, found.utxo));
       return found;
     });
-    const discoveryPromise = this.discoveredCampaigns(base.contract, pendingBefore.length > 0);
+    const discoveryPromise = this.discoveredCampaigns(base.contract, base.sharded, pendingBefore.length > 0);
+    const shardedCheck = this.provider
+      .get(`addresses/${base.sharded.scripts.address}/utxos/${base.sharded.scripts.policyId}${campaignId}?page=1&count=1`)
+      .then((rows: unknown[]) => (Array.isArray(rows) && rows.length > 0 ? base.sharded.fetchCampaign(campaignId) : undefined))
+      .catch(() => undefined);
     const cachedHistory = this.histories.get(campaignId);
     let found: { utxo: UTxO; datum: CampaignDatum } | undefined;
     let attribution: ResolvedAttribution | null;
@@ -349,6 +386,102 @@ export class ChainCampaignClient implements CampaignClient {
       return { rows: [], complete: false };
     };
     const attributionPromise = hasAttribution ? this.resolved(deployment) : Promise.resolve(null);
+    const shardedFound = await shardedCheck;
+    if (shardedFound) {
+      [attribution, discovered] = await Promise.all([attributionPromise, discoveryPromise]);
+      const remainingPending = pruneIndexedDeploys(new Set(discovered.map((c) => c.campaignId)));
+      const cfg = shardedFound.config.state;
+      const totalBalance = shardedFound.shards.reduce(
+        (sum, s) => sum + shardClaimable(cfg, s.state, s.utxo),
+        0n,
+      );
+      const campaign: Campaign = {
+        id: campaignId,
+        sponsor: cfg.sponsor.hash,
+        phase: cfg.phase.kind,
+        rewardUnit: shardedRewardUnit(cfg),
+        balance: totalBalance,
+        root: cfg.phase.kind === "proposed" ? cfg.phase.root : null,
+        disputeEnd: cfg.phase.kind === "proposed" ? cfg.phase.disputeEnd : null,
+        claimDeadline: cfg.claimDeadline,
+        vetoes: cfg.vetoes,
+        maxVetoes: cfg.maxVetoes,
+      };
+      const operator = operatorView(cfg.operator, deployment.quorum);
+      const leaves = attribution ? attributedLeaves(attribution) : [];
+      const breakdown = attribution ? breakdownRows(attribution, PREPROD_NETWORK_ID) : [];
+      const version = attribution?.attributionVersion ?? 1;
+      const byKey = new Map(breakdown.map((row) => [`${row.pkh}:${row.skh}`, row]));
+      const shardStates = shardedFound.shards.map((s) => s.state);
+      const rewards = leaves.map((leaf) => {
+        const owner = shardForLeaf(shardStates, leaf.index);
+        const meta = byKey.get(`${leaf.pkh}:${leaf.skh}`);
+        return {
+          index: leaf.index,
+          address: addressOf(leaf, PREPROD_NETWORK_ID),
+          pkh: leaf.pkh,
+          skh: leaf.skh,
+          amount: leaf.amount,
+          claimed: cfg.phase.kind === "proposed" && owner !== undefined && isLeafClaimedInShard(owner, leaf.index),
+          ...(meta?.weight === undefined ? {} : { weight: meta.weight }),
+          ...(meta?.slotsHeld === undefined ? {} : { slotsHeld: meta.slotsHeld }),
+        };
+      });
+      const mergedActivity = await this.shardedActivity(
+        base.sharded,
+        cfg,
+        shardedFound.shards.map((s) => s.state.shardIndex),
+        deployment.quorum?.signers,
+      );
+      const allowedSigners = operator.quorumSigners ? new Set(operator.quorumSigners) : null;
+      const cleanMerged: ActivityRow[] = allowedSigners
+        ? mergedActivity.map((row) =>
+            row.signers ? { ...row, signers: row.signers.filter((s) => allowedSigners.has(s)) } : row,
+          )
+        : mergedActivity.map(({ signers: _s, ...row }) => row);
+      const latestPublish = latestPublication(
+        cleanMerged,
+        shardedFound.config.utxo.input.txHash,
+        cfg.phase.kind === "proposed" ? cfg.phase.root : null,
+      );
+      const campaigns = mergeCampaignChoices(base.deployment, discovered, remainingPending);
+      return {
+        campaign,
+        operator: latestPublish
+          ? { ...operator, publishTx: latestPublish.txHash, ...(latestPublish.signers ? { approvedBy: latestPublish.signers } : {}) }
+          : operator,
+        total: cfg.phase.kind === "proposed" ? cfg.phase.totalAmount : null,
+        rewards,
+        historyStatus: "complete",
+        activity: cleanMerged,
+        outputRef: `${shardedFound.config.utxo.input.txHash}#${shardedFound.config.utxo.input.outputIndex}`,
+        campaignUnit: base.sharded.scripts.policyId + campaignId,
+        contractAddress: base.sharded.scripts.address,
+        sharded: {
+          shardCount: cfg.shardCount,
+          activeShards: shardedFound.shards.length,
+          disputeBond: cfg.disputeBond,
+          maxDisputes: cfg.maxDisputes,
+          disputes: cfg.disputes.map((d) => ({ ...d })),
+        },
+        attribution: attribution
+          ? {
+              lpUnit: attribution.lpUnit,
+              events: attribution.events.length,
+              eventHashes: attribution.events.map((event) => event.txHash),
+              includeTransfers: attribution.includeTransfers ?? true,
+              fromSlot: attribution.fromSlot,
+              toSlot: attribution.toSlot,
+              version,
+              ...(attribution.minRewardPerLeaf === undefined ? {} : { minRewardPerLeaf: attribution.minRewardPerLeaf }),
+              foldedCount: breakdown.filter((row) => row.folded).length,
+              breakdown,
+            }
+          : null,
+        ...(campaigns.length > 1 ? { campaigns } : {}),
+        ...(remainingPending.length > 0 ? { pendingDeploys: remainingPending } : {}),
+      };
+    }
     if (cachedHistory) {
       [found, attribution, discovered] = await Promise.all([
         currentOutput,
@@ -469,13 +602,15 @@ export class ChainCampaignClient implements CampaignClient {
       input.operatorMode === "quorum"
         ? quorumScript(input.quorum!, NETWORK).credential
         : { kind: "key", hash: input.operatorKey!.trim().toLowerCase() };
-    const { built, campaignId } = await session.contract.create({
+    const { built, campaignId } = await session.sharded.create({
       budget: input.budget,
-      reserve: 12_000_000n,
+      shardCount: DEFAULT_SHARD_COUNT,
       disputeWindow: input.disputeSec * 1000,
       minClaimWindow: 3_600_000,
       claimDeadline: now + input.durationSec * 1000,
       maxVetoes: input.maxVetoes,
+      disputeBond: DEFAULT_DISPUTE_BOND,
+      maxDisputes: DEFAULT_MAX_DISPUTES,
       operator,
     });
     const txHash = await this.submit(built);
@@ -527,7 +662,13 @@ export class ChainCampaignClient implements CampaignClient {
   }
 
   async verifyRoot(): Promise<RootCheck> {
-    const { deployment, datum } = await this.read();
+    const base = this.session ?? (await this.reader());
+    const deployment = selectCampaignEntry(base.deployment, this.selectedCampaignId);
+    const shardedFound = await base.sharded.fetchCampaign(deployment.campaignId).catch(() => undefined);
+    if (shardedFound) {
+      return recomputeRoot(await this.resolved(deployment), shardedFound.config.state);
+    }
+    const { datum } = await this.read();
     return recomputeRoot(await this.resolved(deployment), datum);
   }
 
@@ -536,7 +677,6 @@ export class ChainCampaignClient implements CampaignClient {
     if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error("A transaction hash has 64 hexadecimal characters.");
     const base = this.session ?? await this.reader();
     const deployment = selectCampaignEntry(base.deployment, this.selectedCampaignId);
-    const contract = base.contract;
     const [attribution, tx, info, latest]: [ResolvedAttribution, ChainTx, { block: string; block_height: number | null; block_time: number }, { height: number }] =
       await Promise.all([
         this.resolved(deployment),
@@ -545,19 +685,67 @@ export class ChainCampaignClient implements CampaignClient {
         this.provider.get("blocks/latest"),
       ]);
     const block: ChainBlock = { hash: info.block, height: info.block_height ?? 0, time: info.block_time * 1000, latestHeight: latest.height };
+    const rows = attributedLeaves(attribution).map(leaf => ({ ...leaf, address: addressOf(leaf, PREPROD_NETWORK_ID), claimed: false }));
+    const isShardedTx = tx.inputs.some((inp) => inp.address === base.sharded.scripts.address);
+    const scripts = isShardedTx ? base.sharded.scripts : base.contract.scripts;
     return checkClaim(hash, tx, block, {
       campaignId: deployment.campaignId,
-      campaignAddress: contract.scripts.address,
-      campaignPolicy: contract.scripts.policyId,
-      receiptPolicy: contract.scripts.receiptPolicyId,
-      rows: attributedLeaves(attribution).map(leaf => ({ ...leaf, address: addressOf(leaf, PREPROD_NETWORK_ID), claimed: false })),
+      campaignAddress: scripts.address,
+      campaignPolicy: scripts.policyId,
+      receiptPolicy: scripts.receiptPolicyId,
+      rows,
     });
   }
 
   async publishRoot(walletIds: string[]): Promise<string> {
     this.onStage?.("reading");
     this.onProgress?.("Reading campaign state and LP history…");
-    const { contract, identity, deployment, datum, utxo, wallet } = await this.current();
+    const session = this.session;
+    if (!session) throw new Error("Connect a wallet first.");
+    const deployment = selectCampaignEntry(session.deployment, this.selectedCampaignId);
+    const shardedFound = await session.sharded.fetchCampaign(deployment.campaignId).catch(() => undefined);
+    if (shardedFound) {
+      const cfg = shardedFound.config.state;
+      if (cfg.phase.kind === "proposed") throw new Error("A root is already published.");
+      if (cfg.disputes.length > 0) throw new Error("Resolve open disputes before publishing a new root.");
+      const leaves = attributedLeaves(await this.resolved(deployment));
+      if (!leaves.length) throw new Error("There are no eligible leaves to publish.");
+      const witnesses = [session.wallet];
+      let approval;
+      if (cfg.operator.kind === "script") {
+        const terms = deployment.quorum;
+        const verified = operatorView(cfg.operator, terms).quorumSigners;
+        if (!terms || !verified) throw new Error("Deployment quorum does not match the campaign operator.");
+        const allowedSigners = new Set(verified.map((s) => s.toLowerCase()));
+        if (!allowedSigners.has(session.identity.pkh.toLowerCase())) {
+          throw new Error("Connect a wallet that belongs to the campaign quorum.");
+        }
+        const keys = [session.identity.pkh];
+        for (const id of new Set(walletIds)) {
+          const signer = await withTimeout(this.enableWallet(id), this.enableTimeoutMs, `${walletDisplayName(id)} did not respond.`);
+          if ((await signer.getNetworkId()) !== PREPROD_NETWORK_ID) throw new Error("A cosigner is on the wrong network.");
+          const key = deserializeAddress(await signer.getChangeAddress()).pubKeyHash;
+          if (!key || !allowedSigners.has(key.toLowerCase())) throw new Error(`${walletDisplayName(id)} is not in the campaign quorum.`);
+          if (!keys.includes(key)) {
+            keys.push(key);
+            witnesses.push(signer);
+          }
+        }
+        if (keys.length < terms.threshold) {
+          throw new Error(`Select at least ${terms.threshold - 1} cosigner wallet${terms.threshold - 1 === 1 ? "" : "s"} (${keys.length}/${terms.threshold} signers ready).`);
+        }
+        approval = { quorum: quorumScript(terms, NETWORK), approvers: keys };
+      } else if (session.identity.pkh !== cfg.operator.hash) {
+        throw new Error("Connect the campaign's operator wallet.");
+      }
+      const { built } = await session.sharded.publishRoot(
+        shardedFound.config.utxo,
+        { root: treeFor(leaves).root, totalLeaves: leaves.length, totalAmount: leaves.reduce((n, l) => n + l.amount, 0n) },
+        approval,
+      );
+      return this.submit(built, witnesses);
+    }
+    const { contract, identity, datum, utxo, wallet } = await this.current();
     if (datum.phase.kind === "proposed") throw new Error("A root is already published.");
     const leaves = attributedLeaves(await this.resolved(deployment));
     if (!leaves.length) throw new Error("There are no eligible leaves to publish.");
@@ -625,10 +813,162 @@ export class ChainCampaignClient implements CampaignClient {
     }, update);
   }
 
+  async openDispute(reasonText: string): Promise<string> {
+    const session = this.session;
+    if (!session) throw new Error("Connect a wallet first.");
+    this.onStage?.("reading");
+    this.onProgress?.("Preparing dispute proof and bond…");
+    const deployment = selectCampaignEntry(session.deployment, this.selectedCampaignId);
+    const shardedFound = await session.sharded.fetchCampaign(deployment.campaignId);
+    if (!shardedFound) throw new Error("Holder disputes are supported on sharded campaigns.");
+    const leaves = attributedLeaves(await this.resolved(deployment));
+    const leaf = leafOf(leaves, session.identity);
+    if (!leaf) throw new Error("Only an eligible holder in the published root can open a dispute.");
+    const tree = treeFor(leaves);
+    const reasonHash = bytesToHex(blake2b(new TextEncoder().encode(reasonText.trim() || "attribution-dispute"), { dkLen: 32 }));
+    const built = await session.sharded.openDispute(
+      shardedFound.config.utxo,
+      leaf,
+      tree.proofFor(leaf.index),
+      reasonHash,
+    );
+    return this.submit(built);
+  }
+
+  async resolveDispute(disputeIndex: number, uphold: boolean, walletIds: string[]): Promise<string> {
+    const session = this.session;
+    if (!session) throw new Error("Connect a wallet first.");
+    this.onStage?.("reading");
+    this.onProgress?.("Reading dispute state and quorum signers…");
+    const deployment = selectCampaignEntry(session.deployment, this.selectedCampaignId);
+    const shardedFound = await session.sharded.fetchCampaign(deployment.campaignId);
+    if (!shardedFound) throw new Error("No sharded campaign found to resolve dispute.");
+    const cfg = shardedFound.config.state;
+    const witnesses = [session.wallet];
+    let approval;
+    if (cfg.operator.kind === "script") {
+      const terms = deployment.quorum;
+      const verified = operatorView(cfg.operator, terms).quorumSigners;
+      if (!terms || !verified) throw new Error("Deployment quorum does not match campaign operator.");
+      const allowedSigners = new Set(verified.map((s) => s.toLowerCase()));
+      if (!allowedSigners.has(session.identity.pkh.toLowerCase())) {
+        throw new Error("Connect a quorum signer wallet.");
+      }
+      const keys = [session.identity.pkh];
+      for (const id of new Set(walletIds)) {
+        const signer = await withTimeout(this.enableWallet(id), this.enableTimeoutMs, `${walletDisplayName(id)} did not respond.`);
+        const key = deserializeAddress(await signer.getChangeAddress()).pubKeyHash;
+        if (!key || !allowedSigners.has(key.toLowerCase())) throw new Error(`${walletDisplayName(id)} is not in the campaign quorum.`);
+        if (!keys.includes(key)) {
+          keys.push(key);
+          witnesses.push(signer);
+        }
+      }
+      if (keys.length < terms.threshold) {
+        throw new Error(`Select at least ${terms.threshold - 1} cosigner wallet(s).`);
+      }
+      approval = { quorum: quorumScript(terms, NETWORK), approvers: keys };
+    }
+    const built = await session.sharded.resolveDispute(shardedFound.config.utxo, disputeIndex, uphold, approval);
+    return this.submit(built, witnesses);
+  }
+
+  private async shardedActivity(
+    sharded: ShardedCampaignContract,
+    cfg: ConfigState,
+    shardIndices: number[],
+    quorumSigners?: string[],
+  ): Promise<ActivityRow[]> {
+    const configUnit = sharded.scripts.policyId + cfg.campaignId;
+    const units = [
+      configUnit,
+      ...shardIndices.map((idx) => sharded.scripts.policyId + shardTokenName(cfg.campaignId, idx)),
+    ];
+    const batches: { tx_hash: string; block_time: number }[][] = await Promise.all(
+      units.map((unit) =>
+        this.provider
+          .get(`assets/${unit}/transactions?order=asc&count=100&page=1`)
+          .catch(() => [] as { tx_hash: string; block_time: number }[]),
+      ),
+    );
+    const configTxs = batches[0] ?? [];
+    const allowed = quorumSigners ? new Set(quorumSigners) : null;
+    const configNextStates = await Promise.all(
+      configTxs.map(async (tx) => {
+        try {
+          const utxos = await this.reads.get(`txs/${tx.tx_hash}/utxos`);
+          const output = (utxos.outputs as { address: string; inline_datum?: string | null; amount: { unit: string }[] }[]).find(
+            (o) => o.address === sharded.scripts.address && o.inline_datum && o.amount.some((a) => a.unit === configUnit),
+          );
+          if (!output?.inline_datum) return null;
+          const decoded = decodeShardedDatum(output.inline_datum);
+          return decoded.kind === "config" ? decoded.state : null;
+        } catch {
+          return undefined;
+        }
+      }),
+    );
+
+    const byHash = new Map<string, ActivityRow>();
+    let prevCfg: ConfigState | null = null;
+    for (let i = 0; i < configTxs.length; i++) {
+      const tx = configTxs[i]!;
+      const nextCfg = configNextStates[i];
+      const label = nextCfg === undefined ? "Campaign config updated" : describeShardedConfigStep(prevCfg, nextCfg);
+      const row: ActivityRow = {
+        txHash: tx.tx_hash,
+        time: tx.block_time * 1000,
+        label,
+        ...(nextCfg?.phase.kind === "proposed" ? { root: nextCfg.phase.root } : {}),
+      };
+      if (allowed && (label === "Root published" || label.startsWith("Dispute upheld") || label.startsWith("Dispute rejected"))) {
+        const required = await this.requiredSigners(tx.tx_hash);
+        const found = required ? required.filter((s) => allowed.has(s)) : [];
+        if (found.length > 0) row.signers = found;
+      }
+      byHash.set(tx.tx_hash, row);
+      if (nextCfg !== undefined) prevCfg = nextCfg;
+    }
+
+    for (let listIdx = 1; listIdx < batches.length; listIdx++) {
+      const shardIndex = shardIndices[listIdx - 1]!;
+      for (const tx of batches[listIdx] ?? []) {
+        if (!byHash.has(tx.tx_hash)) {
+          byHash.set(tx.tx_hash, {
+            txHash: tx.tx_hash,
+            time: tx.block_time * 1000,
+            label: `Reward claimed (shard #${shardIndex})`,
+          });
+        }
+      }
+    }
+    return [...byHash.values()].sort((a, b) => a.time - b.time);
+  }
+
   async claim(): Promise<string> {
     this.onStage?.("reading");
     this.onProgress?.("Preparing the claim and its proof…");
-    const { deployment, contract, identity, utxo, datum } = await this.current();
+    const session = this.session;
+    if (!session) throw new Error("Connect a wallet first.");
+    const deployment = selectCampaignEntry(session.deployment, this.selectedCampaignId);
+    const shardedFound = await session.sharded.fetchCampaign(deployment.campaignId).catch(() => undefined);
+    if (shardedFound) {
+      const cfg = shardedFound.config.state;
+      if (cfg.phase.kind !== "proposed") throw new Error("No root has been published for this campaign.");
+      if (cfg.disputes.length > 0) throw new Error("Claims are paused while a holder dispute is open.");
+      const leaves = attributedLeaves(await this.resolved(deployment));
+      const leaf = leafOf(leaves, session.identity);
+      if (!leaf) throw new Error("This wallet has no reward in this campaign.");
+      const owner = shardedFound.shards.find(
+        (s) => leaf.index >= s.state.leafStart && leaf.index < s.state.leafEnd,
+      );
+      if (!owner) throw new Error(`No active shard found for leaf ${leaf.index}.`);
+      const tree = treeFor(leaves);
+      return this.submit(
+        await session.sharded.claim(shardedFound.config.utxo, owner.utxo, leaf, tree.proofFor(leaf.index)),
+      );
+    }
+    const { contract, identity, utxo, datum } = await this.current();
     if (datum.phase.kind !== "proposed") throw new Error("No root has been published for this campaign.");
     const leaves = attributedLeaves(await this.resolved(deployment));
     const leaf = leafOf(leaves, identity);
@@ -643,6 +983,13 @@ export class ChainCampaignClient implements CampaignClient {
   async veto(): Promise<string> {
     this.onStage?.("reading");
     this.onProgress?.("Preparing the veto…");
+    const session = this.session;
+    if (!session) throw new Error("Connect a wallet first.");
+    const deployment = selectCampaignEntry(session.deployment, this.selectedCampaignId);
+    const shardedFound = await session.sharded.fetchCampaign(deployment.campaignId).catch(() => undefined);
+    if (shardedFound) {
+      return this.submit(await session.sharded.veto(shardedFound.config.utxo));
+    }
     const { contract, utxo } = await this.current();
     return this.submit(await contract.veto(utxo));
   }
@@ -650,6 +997,15 @@ export class ChainCampaignClient implements CampaignClient {
   async refund(): Promise<string> {
     this.onStage?.("reading");
     this.onProgress?.("Preparing the refund…");
+    const session = this.session;
+    if (!session) throw new Error("Connect a wallet first.");
+    const deployment = selectCampaignEntry(session.deployment, this.selectedCampaignId);
+    const shardedFound = await session.sharded.fetchCampaign(deployment.campaignId).catch(() => undefined);
+    if (shardedFound) {
+      const batch = shardedFound.shards.slice(0, DEFAULT_REFUND_BATCH_SIZE).map((s) => s.utxo);
+      const includeConfig = shardedFound.shards.length <= DEFAULT_REFUND_BATCH_SIZE;
+      return this.submit(await session.sharded.refundBatch(shardedFound.config.utxo, batch, includeConfig));
+    }
     const { contract, utxo } = await this.current();
     return this.submit(await contract.refund(utxo));
   }
@@ -667,16 +1023,24 @@ export class ChainCampaignClient implements CampaignClient {
     return { deployment, contract: base.contract, ...found };
   }
 
-  private reader(): Promise<{ deployment: PreprodDeployment; contract: CampaignContract }> {
+  private reader(): Promise<{ deployment: PreprodDeployment; contract: CampaignContract; sharded: ShardedCampaignContract }> {
     this.viewer ??= this.deployment()
-      .then((deployment) => ({
-        deployment,
-        contract: new CampaignContract({
-          provider: this.provider,
-          network: NETWORK,
-          settings: settingsRefFor(deployment.settings, PREPROD_NETWORK_ID),
-        }),
-      }))
+      .then((deployment) => {
+        const settings = settingsRefFor(deployment.settings, PREPROD_NETWORK_ID);
+        return {
+          deployment,
+          contract: new CampaignContract({
+            provider: this.provider,
+            network: NETWORK,
+            settings,
+          }),
+          sharded: new ShardedCampaignContract({
+            provider: this.provider,
+            network: NETWORK,
+            settings,
+          }),
+        };
+      })
       .catch((error: unknown) => {
         this.viewer = null;
         throw error;

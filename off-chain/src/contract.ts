@@ -18,6 +18,10 @@ export type CampaignValidators = {
   spend: string;
   receipt: string;
   quorum: string;
+  shardedMint: string;
+  shardedSpend: string;
+  shardedWithdraw: string;
+  shardedReceipt: string;
 };
 
 export type SettingsRef = {
@@ -41,10 +45,14 @@ export function findValidator(blueprint: Blueprint, suffix: string): string {
 
 export function getCampaignValidators(blueprint: Blueprint): CampaignValidators {
   return {
-    mint: findValidator(blueprint, "campaign.mint"),
-    spend: findValidator(blueprint, "campaign.spend"),
-    receipt: findValidator(blueprint, "receipt.mint"),
-    quorum: findValidator(blueprint, "quorum.withdraw"),
+    mint: findValidator(blueprint, "campaign.campaign.mint"),
+    spend: findValidator(blueprint, "campaign.campaign.spend"),
+    receipt: findValidator(blueprint, "receipt.receipt.mint"),
+    quorum: findValidator(blueprint, "quorum.quorum.withdraw"),
+    shardedMint: findValidator(blueprint, "sharded_campaign.sharded_campaign.mint"),
+    shardedSpend: findValidator(blueprint, "sharded_campaign.sharded_campaign.spend"),
+    shardedWithdraw: findValidator(blueprint, "sharded_campaign.sharded_campaign.withdraw"),
+    shardedReceipt: findValidator(blueprint, "sharded_receipt.sharded_receipt.mint"),
   };
 }
 

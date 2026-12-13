@@ -114,6 +114,20 @@ describe("wallet restore and connect resilience", () => {
     dash.stop();
   });
 
+  it("removes stale rewards and lets the section retry", async () => {
+    const world = buildWorld("proposed","holder",SHAPES[0]!,TIMES[1]!);
+    const dash = world.mount();
+    await settle();
+    vi.spyOn(world.probe.client,"getOverview").mockRejectedValueOnce(new Error("offline"));
+    dash.refresh();
+    await settle();
+    expect(world.host.querySelector("tbody")?.children.length).toBe(0);
+    world.host.querySelector<HTMLButtonElement>(".read-error button")!.click();
+    await settle();
+    expect(world.host.querySelector(".read-error")).toBeNull();
+    dash.stop();
+  });
+
   it("distinguishes a failed history read from an empty timeline", async () => {
     const world = buildWorld("proposed","holder",SHAPES[0]!,TIMES[1]!);
     const overview = await world.probe.client.getOverview();

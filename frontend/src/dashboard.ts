@@ -298,7 +298,11 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
         state.loadError = null;
       } catch (error) {
         if (generation !== requestGeneration) return;
+        state.overview = null;
+        earlyCampaign = null;
+        updatedAt = null;
         state.loadError = readableError(error);
+        for (const result of [verifyResult, claimCheckResult]) result.replaceChildren();
       } finally {
         if (generation === requestGeneration) loading = null;
       }
@@ -598,6 +602,14 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
   function renderData(): void {
     const overview = state.overview;
     loadError.className = state.loadError ? "result error" : "result";
+    for (const old of app.querySelectorAll(".read-error")) old.remove();
+    if (state.loadError) {
+      for (const section of app.querySelectorAll(".stats, .card")) {
+        const retry = el("button", {className:"btn secondary small", textContent:"Retry"});
+        retry.onclick = () => void loadOverview();
+        section.append(el("div", {className:"read-error", role:"status"}, ["Campaign data unavailable. ", retry]));
+      }
+    }
     loadError.replaceChildren(state.loadError ? `Could not load the campaign. ${state.loadError}` : "");
     if (!overview) return;
 
@@ -819,7 +831,11 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
       for (const step of stepsList.children) step.className = "step";
       claimButton.hidden = true;
       sponsorCard.hidden = true;
-      mineBody.replaceChildren(el("div", {className:"skeleton waiting-line", ariaLabel:"Reading reward"}));
+      mineBody.replaceChildren(...(state.loadError ? [] : [el("div", {className:"skeleton waiting-line", ariaLabel:"Reading reward"})]));
+      if (state.loadError) {
+        bigNumber.className = "big";
+        for (const node of [bigNumber, disputeValue, deadlineValue, operatorValue]) node.textContent = "Unavailable";
+      }
       if (earlyCampaign && !state.loadError) {
         statusPill.textContent = statusOf(earlyCampaign, now).label;
         deadlineValue.textContent = formatDateTime(earlyCampaign.claimDeadline);

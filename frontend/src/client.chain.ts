@@ -395,6 +395,9 @@ export class ChainCampaignClient implements CampaignClient {
       if (found) onCampaign?.(toCampaign(campaignId, found.datum, found.utxo));
       return found;
     });
+    // Sharded campaigns are not at the classic address, so this lookup fails for them and is never
+    // awaited. Mark it handled here; the classic path below still awaits it and sees the error.
+    currentOutput.catch(() => undefined);
     const discoveryPromise = this.discoveredCampaigns(base.contract, base.sharded, pendingBefore.length > 0);
     const shardedCheck = this.provider
       .get(`addresses/${base.sharded.scripts.address}/utxos/${base.sharded.scripts.policyId}${campaignId}?page=1&count=1`)

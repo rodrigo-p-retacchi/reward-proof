@@ -66,6 +66,9 @@ export function answering<W extends object>(wallet: W, name: string, ms = WALLET
   });
 }
 
+/** Slots between the split's end slot and the validity end of a campaign created from the web (preprod: 1 slot = 1 s). */
+export const WEB_SPLIT_MARGIN_SLOTS = 600;
+
 function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   return new Promise<T>((resolve, reject) => {
@@ -637,7 +640,10 @@ export class ChainCampaignClient implements CampaignClient {
     // even slice of the budget. Compute the split now from the LP history, exactly as the
     // publish step will (same budget, LP token and window), and fund the shards from it.
     this.onProgress?.("Computing every holder's share from the LP history…");
-    const tip = (await this.provider.get("blocks/latest")) as { slot: number };
+    // The split counts LP up to the current tip slot. The transaction is pinned to stay valid
+    // exactly WEB_SPLIT_MARGIN_SLOTS after it, so anyone can read the same end slot back from
+    // the chain (validity end minus the margin) and recompute the same split.
+    const tip = (await this.provider.get("blocks/latest")) as { slot: number; time: number };
     const leaves = attributedLeaves(
       await resolveAttribution(
         {
@@ -665,12 +671,10 @@ export class ChainCampaignClient implements CampaignClient {
       disputeBond: DEFAULT_DISPUTE_BOND,
       maxDisputes: DEFAULT_MAX_DISPUTES,
       operator,
+      validUntil: (tip.time + WEB_SPLIT_MARGIN_SLOTS) * 1000,
     });
     const txHash = await this.submit(built);
-    const tipSlot = await this.provider
-      .get("blocks/latest")
-      .then((b: { slot?: number }) => Number(b.slot ?? session.deployment.attribution.toSlot))
-      .catch(() => session.deployment.attribution.toSlot);
+    const tipSlot = tip.slot;
     const command = buildDeployCommand({
       attributionVersion: input.attributionVersion,
       budget: input.budget,
@@ -1013,6 +1017,13 @@ export class ChainCampaignClient implements CampaignClient {
       const cfg = shardedFound.config.state;
       if (cfg.phase.kind !== "proposed") throw new Error("No root has been published for this campaign.");
       if (cfg.disputes.length > 0) throw new Error("Claims are paused while a holder dispute is open.");
+      // The page's clock can run ahead of the chain's; the contract only accepts the claim once the
+      // chain itself is past the dispute window.
+      const chainNow = await chainTime(this.provider).catch(() => Date.now());
+      if (chainNow < cfg.phase.disputeEnd) {
+        const seconds = Math.max(1, Math.ceil((cfg.phase.disputeEnd - chainNow) / 1000) + 20);
+        throw new Error(`The network has not reached the end of the dispute window yet. Try again in about ${seconds} seconds.`);
+      }
       const leaves = attributedLeaves(await this.resolved(deployment));
       const leaf = leafOf(leaves, session.identity);
       if (!leaf) throw new Error("This wallet has no reward in this campaign.");
@@ -1212,12 +1223,25 @@ export class ChainCampaignClient implements CampaignClient {
     const found = await base.sharded.fetchCampaign(deployment.campaignId);
     if (!found) throw new Error("This campaign's reward terms could not be read from preprod.");
     const cfg = found.config.state;
-    const budget =
-      cfg.phase.kind === "proposed" ? cfg.phase.totalAmount : found.shards.reduce((sum, shard) => sum + shardClaimable(cfg, shard.state, shard.utxo), 0n);
     const unit = `${base.sharded.scripts.policyId}${deployment.campaignId}`;
     const [created] = (await this.provider.get(`assets/${unit}/history?order=asc&count=1`)) as { tx_hash: string }[];
     if (!created) throw new Error("This campaign's creation could not be found on preprod.");
-    const { slot } = (await this.provider.get(`txs/${created.tx_hash}`)) as { slot: number };
+    // The budget is what the creation put in the shards. Read it from that transaction: it never
+    // changes, unlike the shards (claims drain them) or the published total (rounding leaves dust).
+    const reserves = new Map(found.shards.map((shard) => [`${base.sharded.scripts.policyId}${shardTokenName(deployment.campaignId, shard.state.shardIndex)}`, shard.state.reserve]));
+    const rewardUnit = shardedRewardUnit(cfg);
+    const createdUtxos = (await this.provider.get(`txs/${created.tx_hash}/utxos`)) as { outputs: { amount: { unit: string; quantity: string }[] }[] };
+    let budget = 0n;
+    for (const out of createdUtxos.outputs) {
+      const nft = out.amount.find((a) => reserves.has(a.unit));
+      if (!nft) continue;
+      const held = BigInt(out.amount.find((a) => a.unit === rewardUnit)?.quantity ?? "0");
+      budget += rewardUnit === "lovelace" ? held - reserves.get(nft.unit)! : held;
+    }
+    const tx = (await this.provider.get(`txs/${created.tx_hash}`)) as { slot: number; invalid_hereafter?: string | null };
+    // Campaigns created from the web pin their validity end to the split's end slot plus a margin.
+    const pinned = tx.invalid_hereafter ? Number(tx.invalid_hereafter) - WEB_SPLIT_MARGIN_SLOTS : NaN;
+    const slot = Number.isSafeInteger(pinned) && pinned > 0 && pinned <= tx.slot ? pinned : tx.slot;
     return {
       ...deployment,
       attribution: { ...deployment.attribution, budget, fromSlot: 0, toSlot: slot, attributionVersion: 2 },

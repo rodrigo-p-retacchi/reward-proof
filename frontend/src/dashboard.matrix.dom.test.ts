@@ -80,6 +80,7 @@ describe("dashboard matrix: what the screen shows", () => {
     const { host, probe, rows, address } = await open(scenario);
     const campaign = probe.campaign();
     const now = scenario.time;
+    expect(host.textContent).toContain("Updated 0 s ago");
     expect(host.textContent).toContain("Refundable");
     expect(host.querySelectorAll(".steps [aria-current=step]")).toHaveLength(1);
     const claim = button(host, "Claim reward");

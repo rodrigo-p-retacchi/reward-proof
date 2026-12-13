@@ -113,7 +113,7 @@ export interface CampaignClient {
   selectCampaign?(campaignId: string): void;
   onProgress?: (message: string) => void;
   getCampaign(): Promise<Campaign>;
-  getOverview(): Promise<Overview>;
+  getOverview(onCampaign?: (campaign: Campaign) => void): Promise<Overview>;
   verifyClaim(txHash: string): Promise<ClaimEvidence>;
   getMyReward(): Promise<Reward>;
   verifyRoot(): Promise<RootCheck>;

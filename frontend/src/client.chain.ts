@@ -262,9 +262,13 @@ export class ChainCampaignClient implements CampaignClient {
     return { utxo, datum: decodeDatum(row.inline_datum) };
   }
 
-  async getOverview(): Promise<Overview> {
+  async getOverview(onCampaign?: (campaign: Campaign) => void): Promise<Overview> {
     const base = this.session ?? (await this.reader());
     const deployment = selectCampaignEntry(base.deployment, this.selectedCampaignId);
+    const currentOutput = this.campaignOutput(base.contract, deployment.campaignId).then(found => {
+      if (found) onCampaign?.(toCampaign(deployment.campaignId, found.datum, found.utxo));
+      return found;
+    });
     const cachedHistory = this.histories.get(deployment.campaignId);
     let found: { utxo: UTxO; datum: CampaignDatum } | undefined;
     let attribution: ResolvedAttribution;
@@ -273,7 +277,7 @@ export class ChainCampaignClient implements CampaignClient {
     const unavailable = () => { historyStatus = "unavailable"; return { rows: [], complete: false }; };
     if (cachedHistory) {
       [found, attribution] = await Promise.all([
-        this.campaignOutput(base.contract, deployment.campaignId),
+        currentOutput,
         this.resolved(deployment),
       ]);
       if (!found) throw new Error(`Campaign ${deployment.campaignId} was not found on preprod.`);
@@ -287,7 +291,7 @@ export class ChainCampaignClient implements CampaignClient {
     } else {
       let fetched: { rows: ActivityRow[]; complete: boolean };
       [found, attribution, fetched] = await Promise.all([
-        this.campaignOutput(base.contract, deployment.campaignId),
+        currentOutput,
         this.resolved(deployment),
         this.activity(base.contract, deployment.campaignId, undefined, deployment.quorum?.signers).catch(unavailable),
       ]);

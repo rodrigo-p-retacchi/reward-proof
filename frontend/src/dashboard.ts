@@ -44,6 +44,10 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     "Rewards calculated from on-chain liquidity history. Check the math directly from the blockchain before claiming.";
   const lead = el("p", { className: "lead", textContent: defaultLead });
   const statusPill = el("span", { className: "pill plain", textContent: "Loading campaign…" });
+  let updatedAt: number | null = null;
+  const freshness = el("span", {className:"label"});
+  const refresh = el("button", {className:"btn secondary small",textContent:"Refresh"});
+  refresh.onclick = () => void loadOverview();
   const loadError = el("div", { className: "result" });
   const verifyHero = el("button", { className: "btn", textContent: "Verify the root" });
   const contractLink = link("View the contract", "#", "btn secondary");
@@ -148,7 +152,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
         el("h1", {}, ["Rewards anyone can ", el("em", { textContent: "verify" }), "."]),
         lead,
         el("div", { className: "actions" }, [verifyHero, contractLink]),
-        loadError,
+        loadError, freshness, refresh,
       ]),
       campaignBar,
       el("section", { className: "panel stats" }, [
@@ -269,6 +273,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     claimInput.value = txHash;
   }
 
+  let earlyCampaign: Overview["campaign"] | null = null;
   let generation = 0;
   let selectedId: string | null = null;
   let loading: Promise<void> | null = null;
@@ -278,13 +283,18 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     const requestGeneration = generation;
     loading ??= (async () => {
       try {
-        const next = await client.getOverview();
+        const next = await client.getOverview(campaign => {
+          if (generation !== requestGeneration || state.overview || (selectedId && campaign.id !== selectedId)) return;
+          earlyCampaign = campaign;
+          renderLive();
+        });
         if (generation !== requestGeneration || (selectedId && next.campaign.id !== selectedId)) return;
         if (state.overview?.outputRef !== next.outputRef) {
           verifyResult.replaceChildren();
           claimCheckResult.replaceChildren();
         }
         state.overview = next;
+        updatedAt = clock();
         state.loadError = null;
       } catch (error) {
         if (generation !== requestGeneration) return;
@@ -573,6 +583,8 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     selectedId = campaignSelect.value;
     loading = null;
     state.overview = null;
+    earlyCampaign = null;
+    updatedAt = null;
     state.loadError = null;
     client.selectCampaign(selectedId);
     render();
@@ -791,6 +803,8 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     claimCheckButton.disabled = busy;
     verifyHero.disabled = busy || overview?.campaign.root == null;
 
+    freshness.textContent = updatedAt === null ? "" : `Updated ${Math.max(0, Math.floor((now - updatedAt) / 1000))} s ago`;
+    refresh.disabled = busy;
     campaignSelect.disabled = busy;
     if (!overview) {
       statusPill.textContent = state.loadError ? "Campaign unavailable" : "Loading campaign…";
@@ -805,7 +819,12 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
       for (const step of stepsList.children) step.className = "step";
       claimButton.hidden = true;
       sponsorCard.hidden = true;
-      mineBody.replaceChildren(el("p", { className: "hint", textContent: "Loading…" }));
+      mineBody.replaceChildren(el("div", {className:"skeleton waiting-line", ariaLabel:"Reading reward"}));
+      if (earlyCampaign && !state.loadError) {
+        statusPill.textContent = statusOf(earlyCampaign, now).label;
+        deadlineValue.textContent = formatDateTime(earlyCampaign.claimDeadline);
+        disputeValue.textContent = earlyCampaign.disputeEnd ? formatDateTime(earlyCampaign.disputeEnd) : "Not started";
+      }
       return;
     }
 

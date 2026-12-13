@@ -947,3 +947,5 @@ body {
 
 .signer-chip::before { content: "○ "; }
 .signer-chip.signed::before { content: "● "; }
+
+.waiting-line { height: 1.2rem; width: 9rem; border-radius: .25rem; }

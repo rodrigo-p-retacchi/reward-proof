@@ -35,7 +35,7 @@ function createLazyClient(): CampaignClient {
       if (instance) void instance.then((c) => c.selectCampaign?.(campaignId));
     },
     getCampaign: () => ready().then((c) => c.getCampaign()),
-    getOverview: () => ready().then((c) => c.getOverview()),
+    getOverview: (onCampaign) => ready().then((c) => c.getOverview(onCampaign)),
     verifyClaim: (txHash) => ready().then((c) => c.verifyClaim(txHash)),
     getMyReward: () => ready().then((c) => c.getMyReward()),
     verifyRoot: () => ready().then((c) => c.verifyRoot()),

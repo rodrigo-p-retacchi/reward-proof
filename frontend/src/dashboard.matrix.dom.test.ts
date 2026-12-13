@@ -80,6 +80,7 @@ describe("dashboard matrix: what the screen shows", () => {
     const { host, probe, rows, address } = await open(scenario);
     const campaign = probe.campaign();
     const now = scenario.time;
+    expect(host.querySelectorAll(".steps [aria-current=step]")).toHaveLength(1);
     const claim = button(host, "Claim reward");
     const veto = button(host, "Veto the root");
     const refund = button(host, "Refund the remaining budget");

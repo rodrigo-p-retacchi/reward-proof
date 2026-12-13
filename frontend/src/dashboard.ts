@@ -67,6 +67,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     STEPS.map((name) => el("li", { className: "step", textContent: name })),
   );
 
+  const phaseProgress = el("progress", { max: STEPS.length - 1, value: 0, ariaLabel: "Campaign phase" });
   const attributionBadge = el("div", { className: "attribution-rule label", textContent: "Attribution: v1 net mint" });
   const lpTimeHead = el("th", { className: "num", textContent: "LP × time", hidden: true });
   const rewardsBody = el("tbody");
@@ -176,7 +177,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
           ]),
         ]),
       ]),
-      stepsList,
+      stepsList, phaseProgress,
       el("div", { className: "columns" }, [
         card(
           "Rewards",
@@ -872,7 +873,9 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
       deadlineNote.textContent = formatDateTime(campaign.claimDeadline);
     }
 
+    phaseProgress.value = status.step;
     [...stepsList.children].forEach((item, index) => {
+      if (index === status.step) item.setAttribute("aria-current", "step"); else item.removeAttribute("aria-current");
       item.className = `step${index < status.step ? " done" : index === status.step ? " current" : ""}`;
     });
 

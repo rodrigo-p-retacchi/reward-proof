@@ -131,6 +131,12 @@ export type ShardedCampaignTerms = {
   disputeBond?: bigint;
   maxDisputes?: number;
   operator?: Credential;
+  /**
+   * POSIX ms the create transaction stays valid until. Defaults to now + TTL. Callers that
+   * compute the split themselves pin it, so the split's end slot can be read back from the
+   * transaction (validity end minus a known margin) by anyone recomputing it later.
+   */
+  validUntil?: number;
 };
 
 type PlutusJson = {
@@ -669,7 +675,10 @@ export class ShardedCampaignContract {
     const maxDisputes = terms.maxDisputes ?? DEFAULT_MAX_DISPUTES;
 
     const now = await chainTime(this.input.provider);
-    const until = slotStart(this.builder, now + this.ttl);
+    if (terms.validUntil !== undefined && terms.validUntil <= now) {
+      throw new Error("The transaction's validity window has already passed. Try again.");
+    }
+    const until = terms.validUntil ?? slotStart(this.builder, now + this.ttl);
     const earliest = until + 2 * (terms.maxVetoes + 1) * terms.disputeWindow + terms.minClaimWindow;
     if (terms.claimDeadline < earliest) {
       throw new Error(`claimDeadline must be at least ${earliest}`);

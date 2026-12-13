@@ -90,7 +90,8 @@ export function formatBigInt(value: bigint): string {
 }
 
 export function shorten(value: string, head = 10, tail = 6): string {
-  return value.length <= head + tail + 1 ? value : `${value.slice(0, head)}…${value.slice(-tail)}`;
+  if (value.length <= head + tail + 1) return value;
+  return tail <= 0 ? `${value.slice(0, head)}…` : `${value.slice(0, head)}…${value.slice(-tail)}`;
 }
 
 /** Short form for a hash in a card: first 6 and last 4 characters. */

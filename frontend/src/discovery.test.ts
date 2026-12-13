@@ -174,7 +174,7 @@ describe("on-chain campaign discovery", () => {
     const choices = mergeCampaignChoices(seedDeployment, discovered, pending);
     expect(choices.map((c) => c.id)).toEqual([SEED_ID, CHAIN_NEW_ID, PENDING_ID]);
     expect(choices[0]!.label).toBe("Active · quorum + veto (6df71a2d…)");
-    expect(choices[1]!.label).toContain("On-chain · Funded");
+    expect(choices[1]!.label).toBe("On-chain · Funded (99999999…)");
     expect(choices[2]!.label).toContain("Waiting for confirmation…");
     expect(choices[2]!.pending).toBe(true);
   });

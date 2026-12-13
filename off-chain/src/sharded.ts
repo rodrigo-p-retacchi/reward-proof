@@ -66,7 +66,7 @@ export const DEFAULT_SHARD_COUNT = 16;
 export const MAX_SHARDS = 64;
 export const DEFAULT_DISPUTE_BOND = 5_000_000n;
 export const DEFAULT_MAX_DISPUTES = 3;
-export const DEFAULT_REFUND_BATCH_SIZE = 10;
+export const DEFAULT_REFUND_BATCH_SIZE = 16;
 
 export type Dispute = {
   holderPkh: string;

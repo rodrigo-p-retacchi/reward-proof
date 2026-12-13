@@ -36,7 +36,8 @@ body.lab-mode {
 .lab-badge {
   padding: 2px var(--s2);
   border-radius: 999px;
-  background: var(--accent);
+  /* A deeper violet than the accent, so white 12px text keeps a 4.5:1 contrast. */
+  background: #6d28d9;
   color: #fff;
   font-size: 12px;
 }

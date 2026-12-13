@@ -745,7 +745,11 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
         ]),
       ),
     );
-    if (overview.activity.length === 0) activityList.replaceChildren(el("li", {}, [el("span", { className: "hint", textContent: "No transactions found yet." })]));
+    if (overview.historyStatus === "unavailable" || overview.historyStatus === "partial") {
+      const retry = el("button", { className: "btn secondary small", textContent: "Retry" });
+      retry.onclick = () => void loadOverview();
+      activityList.prepend(el("li", {}, [overview.historyStatus === "partial" ? `Partial history (${overview.activity.length} loaded)` : "History unavailable, retry", retry]));
+    } else if (!overview.activity.length) activityList.replaceChildren(el("li", { textContent: "No activity yet" }));
   }
 
   function applyAvailability(button: HTMLButtonElement, hint: HTMLElement, availability: Availability, extra?: string): void {

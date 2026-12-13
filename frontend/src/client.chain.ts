@@ -267,6 +267,8 @@ export class ChainCampaignClient implements CampaignClient {
     let found: { utxo: UTxO; datum: CampaignDatum } | undefined;
     let attribution: ResolvedAttribution;
     let activity: ActivityRow[];
+    let historyStatus: Overview["historyStatus"] = "complete";
+    const unavailable = () => { historyStatus = "unavailable"; return { rows: [], complete: false }; };
     if (cachedHistory) {
       [found, attribution] = await Promise.all([
         this.campaignOutput(base.contract, deployment.campaignId),
@@ -274,19 +276,22 @@ export class ChainCampaignClient implements CampaignClient {
       ]);
       if (!found) throw new Error(`Campaign ${deployment.campaignId} was not found on preprod.`);
       const ref = `${found.utxo.input.txHash}#${found.utxo.input.outputIndex}`;
-      activity =
-        cachedHistory.ref === ref
-          ? cachedHistory.rows
-          : (await this.activity(base.contract, deployment.campaignId, found.utxo, deployment.quorum?.signers).catch(() => ({ rows: [], complete: false }))).rows;
+      if (cachedHistory.ref === ref) activity = cachedHistory.rows;
+      else {
+        const result = await this.activity(base.contract, deployment.campaignId, found.utxo, deployment.quorum?.signers).catch(unavailable);
+        activity = result.rows;
+        if (!result.complete && activity.length) historyStatus = "partial";
+      }
     } else {
       let fetched: { rows: ActivityRow[]; complete: boolean };
       [found, attribution, fetched] = await Promise.all([
         this.campaignOutput(base.contract, deployment.campaignId),
         this.resolved(deployment),
-        this.activity(base.contract, deployment.campaignId, undefined, deployment.quorum?.signers).catch(() => ({ rows: [], complete: false })),
+        this.activity(base.contract, deployment.campaignId, undefined, deployment.quorum?.signers).catch(unavailable),
       ]);
       if (!found) throw new Error(`Campaign ${deployment.campaignId} was not found on preprod.`);
       activity = fetched.rows;
+      if (activity.length && (!fetched.complete || activity.at(-1)?.txHash !== found.utxo.input.txHash)) historyStatus = "partial";
       const ref = `${found.utxo.input.txHash}#${found.utxo.input.outputIndex}`;
       if (fetched.complete && activity.length > 0 && activity[activity.length - 1]!.txHash === found.utxo.input.txHash) {
         this.histories.set(deployment.campaignId, { ref, rows: activity });
@@ -316,6 +321,7 @@ export class ChainCampaignClient implements CampaignClient {
       operator: latestPublish ? { ...operator, publishTx: latestPublish.txHash, ...(latestPublish.signers ? { approvedBy: latestPublish.signers } : {}) } : operator,
       total: datum.phase.kind === "proposed" ? datum.phase.totalAmount : null,
       rewards,
+      historyStatus,
       activity: cleanActivity,
       contractAddress: base.contract.scripts.address,
       attribution: {
@@ -457,24 +463,29 @@ export class ChainCampaignClient implements CampaignClient {
     if (ref && cached?.ref === ref) return { rows: cached.rows, complete: true };
     const unit = contract.scripts.policyId + campaignId;
     const txs: { tx_hash: string; block_time: number }[] = [];
+    let partial = false;
     for (let page = 1; page <= 10; page++) {
       const batch: { tx_hash: string; block_time: number }[] = await this.provider.get(
         `assets/${unit}/transactions?order=asc&count=100&page=${page}`,
-      );
+      ).catch((error: unknown) => { if (!txs.length) throw error; partial = true; return []; });
       txs.push(...batch);
       if (batch.length < 100) break;
+      if (page === 10) partial = true;
     }
     const allowed = quorumSigners ? new Set(quorumSigners) : null;
-    const stepList = await Promise.all(txs.map((tx) => this.step(contract, unit, tx.tx_hash)));
+    const stepList = await Promise.all(txs.map((tx) => this.step(contract, unit, tx.tx_hash).catch(() => undefined)));
     const draft: ActivityRow[] = [];
     let previous: CampaignDatum | null = null;
     for (let i = 0; i < txs.length; i++) {
       const tx = txs[i]!;
-      const { next } = stepList[i]!;
+      const step = stepList[i];
+      if (!step) { partial = true; break; }
+      const { next } = step;
       draft.push({ txHash: tx.tx_hash, time: tx.block_time * 1000, label: describeStep(previous, next), ...(next?.phase.kind === "proposed" ? { root: next.phase.root } : {}) });
       previous = next;
     }
-    let complete = txs.length > 0 && (utxo === undefined || txs[txs.length - 1]!.tx_hash === utxo.input.txHash);
+    let complete = !partial && txs.length > 0 && (utxo === undefined || txs[txs.length - 1]!.tx_hash === utxo.input.txHash);
+    if (partial && !draft.length) throw new Error("History unavailable");
     const rows: ActivityRow[] =
       allowed === null
         ? draft
@@ -503,7 +514,7 @@ export class ChainCampaignClient implements CampaignClient {
     try {
       next = output ? decodeDatum(output.inline_datum!) : null;
     } catch {
-      next = null;
+      throw new Error("Unreadable campaign datum");
     }
     const step = { next };
     this.steps.set(txHash, step);

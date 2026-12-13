@@ -58,6 +58,7 @@ export type Overview = {
   operator: Operator;
   total: bigint | null;
   rewards: RewardRow[];
+  historyStatus?: "complete" | "partial" | "unavailable";
   activity: ActivityRow[];
   contractAddress: string;
   attribution: {

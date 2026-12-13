@@ -114,6 +114,16 @@ describe("wallet restore and connect resilience", () => {
     dash.stop();
   });
 
+  it("distinguishes a failed history read from an empty timeline", async () => {
+    const world = buildWorld("proposed","holder",SHAPES[0]!,TIMES[1]!);
+    const overview = await world.probe.client.getOverview();
+    vi.spyOn(world.probe.client,"getOverview").mockResolvedValue({...overview, historyStatus:"unavailable"});
+    const dashboard = world.mount();
+    await settle();
+    expect(world.host.querySelector(".activity")?.textContent).toContain("History unavailable, retry");
+    dashboard.stop();
+  });
+
   it("links every activity tx to Cardanoscan and shows who signed and who did not", async () => {
     const world = buildWorld("proposed", "holder", SHAPES[0]!, TIMES[1]!);
     const s1 = "a24cdb1b05a9da1d68456287adeec933316a853928212334899bfa44";

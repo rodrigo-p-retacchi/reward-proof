@@ -11,6 +11,7 @@ import { addressOf } from "./overview.js";
  *   e2e-at     dispute | claims | expired        (default claims)
  *   e2e-role   holder | stranger | sponsor       (default holder)
  *   e2e-latency  milliseconds for every call     (default 300)
+ *   e2e-fail   reject | network | slow           makes the first claim fail that way
  */
 const PUBLISHED = Date.UTC(2026, 11, 13, 12, 0, 0);
 const DISPUTE_END = PUBLISHED + 10 * 60_000;
@@ -70,5 +71,18 @@ export function e2eClient(search: string): { client: MockCampaignClient; now: ()
     now,
     latencyMs,
   });
+  const fail = params.get("e2e-fail");
+  if (fail) {
+    const claim = client.claim.bind(client);
+    let failed = false;
+    client.claim = async () => {
+      if (failed) return claim();
+      failed = true;
+      if (fail === "reject") throw Object.assign(new Error("user declined to sign the transaction"), { code: 2 });
+      if (fail === "network") throw new TypeError("Failed to fetch");
+      await new Promise((resolve) => setTimeout(resolve, 8_000));
+      return claim();
+    };
+  }
   return { client, now };
 }

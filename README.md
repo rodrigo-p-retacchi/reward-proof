@@ -179,6 +179,17 @@ just clean
 3. Connect a CIP-30 wallet set to preprod, with collateral enabled.
 4. The page loads the campaign from `deployments/preprod.json`. Use *Verify root* to recompute the root from the attribution data and compare it with the one on chain.
 
+## Try a full campaign yourself
+
+You can run a whole campaign from the hosted app with a preprod wallet (Lace or Eternl) and free test ADA from the [Cardano faucet](https://docs.cardano.org/cardano-testnets/tools/faucet). It takes about 15 minutes, most of it waiting for the dispute window.
+
+1. **Create.** Open [the app](https://reward-proof.rpr-site.workers.dev), choose *Try simulation, no wallet*, connect your wallet and press *Deploy to preprod*. Suggested values: budget 20 ADA, minimum reward 2 ADA, dispute window 600 s, duration 777600 s (9 days). Set the operator to *Single key hash* so your own wallet publishes the split. Sign. The campaign appears in the campaign list about a minute later.
+2. **Publish the split.** Open the campaign, connect the same wallet and press *Publish the split*. The app computes every holder's share from the public history of the LP token and publishes the proof.
+3. **Wait for the dispute window** (about 12 minutes: the 10 you chose plus a margin for the transaction to land). Anyone can check the split during that time with *Check the split*.
+4. **Claim.** When the page says *Claims open*, holders press *Claim my reward*.
+
+Only wallets that held the LP token have a share, because the split is computed from who held it. That is the rule the contract enforces: nobody can add themselves to a split. A wallet without that token can still create, fund, publish, check and, after the deadline, refund a campaign; the claims of the existing campaigns are on chain under [Live on preprod](#live-on-preprod).
+
 ## Use the CLI
 
 Put `MNEMONIC` and `BLOCKFROST_PROJECT_ID` in `off-chain/.env.local`. Run these from `off-chain/`:

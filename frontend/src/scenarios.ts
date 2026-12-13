@@ -1,3 +1,4 @@
+import { timeline } from "./scenario-timeline.js";
 import { builder } from "./scenario-builder.js";
 import { el } from "./dom.js";
 import { example, presets, stepsFor, type Preset } from "./scenario-presets.js";
@@ -12,7 +13,9 @@ export function mountScenarios(app: HTMLElement) {
   app.replaceChildren(page);
   let active:Preset="late";
   let scenario=example(active);
+  let playback: ReturnType<typeof timeline> | undefined;
   function render() {
+    playback?.stop();
     const steps=stepsFor(active,scenario);
     output.replaceChildren(el("h2",{textContent:presets[active]}));
     const comparison=el("div",{className:"scenario-comparison"});
@@ -23,6 +26,8 @@ export function mountScenarios(app: HTMLElement) {
         el("p",{className:"hash",textContent:tree?.root ?? "No eligible rewards"}),
         ...leaves.map(leaf=>el("div",{},[el("span",{textContent:`Holder ${Number(BigInt("0x"+leaf.pkh))}: ${formatAda(leaf.amount)} ADA`}),el("progress",{max:scenario.budget,value:Number(leaf.amount),ariaLabel:"Budget share"})]))]));
     }
+    playback=timeline(steps);
+    output.prepend(playback.panel);
     output.append(el("p",{textContent:`${steps.length-1} steps · ${steps.filter(s=>!s.passed).length} rejected`}));
   }
   function setup() {

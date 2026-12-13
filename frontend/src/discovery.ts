@@ -3,7 +3,7 @@ import { decodeDatum, decodeShardedDatum, type CampaignDatum, type ConfigState }
 import type { CampaignChoice } from "./client.js";
 import type { PreprodDeployment } from "./deployment.js";
 import { shorten } from "./format.js";
-import type { PendingDeploy } from "./pending-deploy.js";
+import type { MyDeploy, PendingDeploy } from "./pending-deploy.js";
 
 export type AddressUtxoRow = {
   tx_hash: string;
@@ -145,6 +145,7 @@ export function mergeCampaignChoices(
   deployment: PreprodDeployment,
   discovered: DiscoveredCampaign[],
   pending: PendingDeploy[],
+  visible: { mine?: readonly MyDeploy[]; selected?: string | null } = {},
 ): CampaignChoice[] {
   const choices: CampaignChoice[] = [];
   const seen = new Set<string>();
@@ -165,14 +166,19 @@ export function mergeCampaignChoices(
     choices.push({ id: entry.id, label: entry.label });
   }
 
-  // Add every valid campaign discovered directly from chain that is not already in the seed file.
+  // Campaigns found on chain show only when this browser created them or the URL asks for one:
+  // anyone can lock a campaign at the script address, and stray test deploys would crowd the list.
+  const mineLabels = new Map((visible.mine ?? []).map((entry) => [entry.campaignId.toLowerCase(), entry.label]));
+  const selected = visible.selected?.trim().toLowerCase() || null;
   for (const item of discovered) {
     const key = item.campaignId.toLowerCase();
     if (seen.has(key)) continue;
+    if (!mineLabels.has(key) && key !== selected) continue;
     seen.add(key);
     const pendingMatch = pendingById.get(key);
     const label =
       seedLabels.get(key) ??
+      (mineLabels.get(key)?.trim() || undefined) ??
       pendingMatch?.label ??
       `${item.sharded ? `Sharded (${item.shardCount ?? 16}x)` : "On-chain"} · ${phaseTag(item.phase)} (${shorten(item.campaignId, 8, 0)})`;
     choices.push({ id: item.campaignId, label });

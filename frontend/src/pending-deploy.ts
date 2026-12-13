@@ -1,6 +1,10 @@
 import type { QuorumInfo } from "./deployment.js";
 
 export const PENDING_DEPLOYS_KEY = "reward-proof.pending-deploys";
+export const MY_DEPLOYS_KEY = "reward-proof.my-deploys";
+
+/** A campaign created from this browser. Kept after it is indexed, so the selector keeps showing it. */
+export type MyDeploy = { campaignId: string; label: string };
 
 export type PendingDeploy = {
   campaignId: string;
@@ -91,7 +95,31 @@ export function loadPendingDeploys(storage: Pick<Storage, "getItem"> = localStor
   }
 }
 
+export function loadMyDeploys(storage: Pick<Storage, "getItem"> = localStorage): MyDeploy[] {
+  try {
+    const raw = storage.getItem(MY_DEPLOYS_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is MyDeploy =>
+        typeof item === "object" && item !== null && typeof item.campaignId === "string" && HEX_64.test(item.campaignId) && typeof item.label === "string",
+    );
+  } catch {
+    return [];
+  }
+}
+
+function rememberMyDeploy(record: MyDeploy, storage: Pick<Storage, "getItem" | "setItem">): void {
+  const others = loadMyDeploys(storage).filter((item) => item.campaignId.toLowerCase() !== record.campaignId.toLowerCase());
+  try {
+    storage.setItem(MY_DEPLOYS_KEY, JSON.stringify([...others, { campaignId: record.campaignId, label: record.label }]));
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
+
 export function savePendingDeploy(record: PendingDeploy, storage: Pick<Storage, "getItem" | "setItem"> = localStorage): PendingDeploy[] {
+  rememberMyDeploy(record, storage);
   const existing = loadPendingDeploys(storage).filter((item) => item.campaignId.toLowerCase() !== record.campaignId.toLowerCase());
   const next = [...existing, record];
   try {

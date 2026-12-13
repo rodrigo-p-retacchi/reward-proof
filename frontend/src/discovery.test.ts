@@ -6,7 +6,9 @@ import type { PreprodDeployment } from "./deployment.js";
 import { discoverCampaignsFromChain, mergeCampaignChoices, parseDiscoveredShardedUtxos, parseDiscoveredUtxos, type AddressUtxoRow } from "./discovery.js";
 import {
   buildDeployCommand,
+  loadMyDeploys,
   loadPendingDeploys,
+  MY_DEPLOYS_KEY,
   PENDING_DEPLOYS_KEY,
   pruneIndexedDeploys,
   savePendingDeploy,
@@ -171,7 +173,7 @@ describe("on-chain campaign discovery", () => {
       },
     ];
 
-    const choices = mergeCampaignChoices(seedDeployment, discovered, pending);
+    const choices = mergeCampaignChoices(seedDeployment, discovered, pending, { selected: CHAIN_NEW_ID });
     expect(choices.map((c) => c.id)).toEqual([SEED_ID, CHAIN_NEW_ID, PENDING_ID]);
     expect(choices[0]!.label).toBe("Active · quorum + veto (6df71a2d…)");
     expect(choices[1]!.label).toBe("On-chain · Funded (99999999…)");
@@ -275,5 +277,43 @@ describe("on-chain campaign discovery", () => {
     expect(found[0]!.campaignId).toBe(SHARDED_ID);
     expect(found[0]!.sharded).toBe(true);
     expect(found[0]!.shardCount).toBe(16);
+  });
+
+  describe("which on-chain campaigns the selector shows", () => {
+    const strayId = "55".repeat(32);
+    const mineId = "66".repeat(32);
+    const discovered = [strayId, mineId].map((campaignId) => ({ campaignId, phase: { kind: "funded" as const }, sharded: false }));
+
+    it("hides campaigns found on chain that nobody asked for", () => {
+      const choices = mergeCampaignChoices(seedDeployment, discovered as never, []);
+      expect(choices.map((c) => c.id)).toEqual([SEED_ID]);
+    });
+
+    it("shows campaigns created from this browser with the name given at deploy time", () => {
+      const choices = mergeCampaignChoices(seedDeployment, discovered as never, [], { mine: [{ campaignId: mineId, label: "LP rewards Dec 13" }] });
+      expect(choices.map((c) => c.id)).toEqual([SEED_ID, mineId]);
+      expect(choices[1]!.label).toBe("LP rewards Dec 13");
+    });
+
+    it("shows a hidden campaign when the URL opens it", () => {
+      const choices = mergeCampaignChoices(seedDeployment, discovered as never, [], { selected: strayId.toUpperCase() });
+      expect(choices.map((c) => c.id)).toEqual([SEED_ID, strayId]);
+    });
+
+    it("remembers a deploy after it is indexed, and the record survives pruning", () => {
+      const storage = memoryStorage();
+      savePendingDeploy(
+        {
+          campaignId: mineId, txHash: "ef".repeat(32), label: "LP rewards Dec 13", budget: "20000000", disputeSec: 600, durationSec: 86400,
+          maxVetoes: 2, attributionVersion: 2, lpUnit: seedDeployment.attribution.lpUnit, fromSlot: 0, toSlot: 10, command: "just deploy-campaign", createdAt: 1,
+        },
+        storage,
+      );
+      pruneIndexedDeploys(new Set([mineId]), storage);
+      expect(loadPendingDeploys(storage)).toEqual([]);
+      expect(loadMyDeploys(storage)).toEqual([{ campaignId: mineId, label: "LP rewards Dec 13" }]);
+      storage.setItem(MY_DEPLOYS_KEY, "not json");
+      expect(loadMyDeploys(storage)).toEqual([]);
+    });
   });
 });

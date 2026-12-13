@@ -36,7 +36,7 @@ import { waitForClaim } from "./confirmation.js";
 import { checkClaim, type ChainBlock, type ChainTx } from "./claim-check.js";
 import { validateDeployParties } from "./deploy-review.js";
 import { discoverCampaignsFromChain, discoverShardedCampaignsFromChain, mergeCampaignChoices, type DiscoveredCampaign } from "./discovery.js";
-import { buildDeployCommand, loadPendingDeploys, pruneIndexedDeploys, savePendingDeploy, type PendingDeploy } from "./pending-deploy.js";
+import { buildDeployCommand, loadMyDeploys, loadPendingDeploys, pruneIndexedDeploys, savePendingDeploy, type PendingDeploy } from "./pending-deploy.js";
 import { addressOf, describeShardedConfigStep, describeStep, rewardRows } from "./overview.js";
 import { loadDeployment, selectCampaignEntry, type AttributionManifest, type PreprodDeployment, type QuorumInfo } from "./deployment.js";
 import { witnessSignersFromTxCbor } from "./tx-signers.js";
@@ -444,7 +444,7 @@ export class ChainCampaignClient implements CampaignClient {
         shardedFound.config.utxo.input.txHash,
         cfg.phase.kind === "proposed" ? cfg.phase.root : null,
       );
-      const campaigns = mergeCampaignChoices(base.deployment, discovered, remainingPending);
+      const campaigns = mergeCampaignChoices(base.deployment, discovered, remainingPending, { mine: loadMyDeploys(), selected: this.selectedCampaignId });
       return {
         campaign,
         operator: latestPublish
@@ -546,7 +546,7 @@ export class ChainCampaignClient implements CampaignClient {
         )
       : activity.map(({ signers: _s, ...row }) => row);
     const latestPublish = latestPublication(cleanActivity, utxo.input.txHash, datum.phase.kind === "proposed" ? datum.phase.root : null);
-    const campaigns = mergeCampaignChoices(base.deployment, discovered, remainingPending);
+    const campaigns = mergeCampaignChoices(base.deployment, discovered, remainingPending, { mine: loadMyDeploys(), selected: this.selectedCampaignId });
     return {
       campaign: toCampaign(campaignId, datum, utxo),
       operator: latestPublish ? { ...operator, publishTx: latestPublish.txHash, ...(latestPublish.signers ? { approvedBy: latestPublish.signers } : {}) } : operator,

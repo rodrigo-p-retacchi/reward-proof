@@ -47,4 +47,12 @@ function createLazyClient(): CampaignClient {
 }
 
 const app = document.querySelector<HTMLElement>("#app")!;
-mountDashboard(app, { client: createLazyClient(), now: Date.now });
+if (new URLSearchParams(location.search).get("mode") === "scenarios") {
+  void import("./scenarios.js").then(({mountScenarios}) => mountScenarios(app));
+} else {
+  mountDashboard(app, { client: createLazyClient(), now: Date.now });
+  const link = document.createElement("a");
+  link.href = "?mode=scenarios";
+  link.textContent = "Scenario lab";
+  app.querySelector(".topbar")?.insertBefore(link, app.querySelector("#connect-button"));
+}

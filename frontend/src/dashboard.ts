@@ -19,7 +19,7 @@ export type Dashboard = { refresh: () => void; stop: () => void };
 export function mountDashboard(app: HTMLElement, options: DashboardOptions): Dashboard {
   const { client, now: clock } = options;
 
-  type ActionName = "connect" | "verify" | "check-claim" | "claim" | "publish" | "veto" | "refund";
+  type ActionName = "connect" | "verify" | "check-claim" | "claim" | "publish" | "veto" | "refund" | "dispute" | "resolve-dispute";
 
   const state: {
     address: string | null;
@@ -91,6 +91,25 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
   const claimButton = el("button", { className: "btn", textContent: "Claim reward" });
   const claimAction = actionButton(claimButton);
   const claimHint = el("p", { className: "hint" });
+  const disputeReasonInput = el("input", {
+    type: "text",
+    className: "field",
+    placeholder: "Reason for dispute (hashed on chain)",
+    ariaLabel: "Reason for dispute",
+  });
+  const disputeButton = el("button", { className: "btn secondary", textContent: "Dispute root" });
+  const disputeHint = el("p", { className: "hint" });
+  const disputeControls = el("div", { className: "dispute-open-wrap", hidden: true }, [
+    disputeReasonInput,
+    disputeButton,
+    disputeHint,
+  ]);
+
+  const disputeSummary = el("p", { className: "sub" });
+  const disputeList = el("ul", { className: "dispute-list" });
+  const disputeResult = el("div", { className: "result" });
+  const disputesCard = card("Holder disputes", disputeSummary, disputeList, disputeResult);
+  disputesCard.hidden = true;
 
   const vetoButton = el("button", { className: "btn secondary", textContent: "Veto the root" });
   const vetoHint = el("p", { className: "hint" });
@@ -239,7 +258,8 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
           rewardsNote,
         ),
         el("div", { className: "stack" }, [
-          el("section", { className: "card mine" }, [el("h2", { textContent: "Your reward" }), mineBody, claimButton, claimHint, mineResult]),
+          el("section", { className: "card mine" }, [el("h2", { textContent: "Your reward" }), mineBody, claimButton, claimHint, disputeControls, mineResult]),
+          disputesCard,
           sponsorCard,
           operatorCard,
         ]),
@@ -370,7 +390,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
       showError(target, error);
     } finally {
       state.busy = null;
-      if (name === "claim" || name === "publish" || name === "veto" || name === "refund") {
+      if (name === "claim" || name === "publish" || name === "veto" || name === "refund" || name === "dispute" || name === "resolve-dispute") {
         await loadOverview(true);
       } else if (state.overview === null || state.loadError !== null) {
         await loadOverview();
@@ -436,6 +456,10 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
   );
   vetoButton.addEventListener("click", txAction("veto", sponsorResult, "Root vetoed.", () => client.veto()));
   refundButton.addEventListener("click", txAction("refund", sponsorResult, "Budget refunded.", () => client.refund()));
+  disputeButton.addEventListener(
+    "click",
+    txAction("dispute", disputeResult, "Dispute opened.", () => client.openDispute!(disputeReasonInput.value)),
+  );
 
   function runVerify(): void {
     void run("verify", verifyResult, async () => {
@@ -718,7 +742,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     client.selectCampaign(selectedId);
     syncCampaignUrl(selectedId);
     render();
-    for (const box of [verifyResult, claimCheckResult, mineResult, sponsorResult, operatorResult]) {
+    for (const box of [verifyResult, claimCheckResult, mineResult, sponsorResult, operatorResult, disputeResult]) {
       box.className = "result";
       box.replaceChildren();
     }
@@ -999,6 +1023,8 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
       contractLink.removeAttribute("href");
       for (const step of stepsList.children) step.className = "step";
       claimButton.hidden = true;
+      disputeControls.hidden = true;
+      disputesCard.hidden = true;
       sponsorCard.hidden = true;
       operatorCard.hidden = true;
       mineBody.replaceChildren(...(state.loadError ? [] : [el("div", {className:"skeleton waiting-line", ariaLabel:"Reading reward"})]));
@@ -1105,16 +1131,21 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
       item.className = `step${index < status.step ? " done" : index === status.step ? " current" : ""}`;
     });
 
+    const sharded = overview.sharded;
+    const openDisputes = sharded?.disputes ?? [];
+    const hasOpenDispute = openDisputes.length > 0;
     const myKey = state.address ? paymentKeyHash(state.address) : null;
     const myKeys = state.address ? addressKeys(state.address) : null;
     const mine = myKeys === null ? undefined : overview.rewards.find((row) => row.pkh === myKeys.pkh && row.skh === myKeys.skh);
     if (state.address === null) {
       claimButton.hidden = true;
       claimHint.textContent = "";
+      disputeControls.hidden = true;
       mineBody.replaceChildren(el("p", { className: "hint", textContent: "Connect your wallet to see and claim your share." }));
     } else if (!mine) {
       claimButton.hidden = true;
       claimHint.textContent = "";
+      disputeControls.hidden = true;
       mineBody.replaceChildren(el("p", { className: "hint", textContent: "This wallet has no reward in this campaign." }));
     } else {
       mineBody.replaceChildren(
@@ -1122,7 +1153,68 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
         el("div", { className: "label", textContent: `Leaf ${mine.index}, ${formatShare(mine.amount, totalSum)} of the pool` }),
       );
       claimButton.hidden = false;
-      applyAvailability(claimButton, claimHint, canClaim(campaign, now), mine.claimed ? "Already claimed." : undefined);
+      const claimBlockReason = mine.claimed
+        ? "Already claimed."
+        : hasOpenDispute
+          ? "Claims are paused while a holder dispute is open."
+          : undefined;
+      applyAvailability(claimButton, claimHint, canClaim(campaign, now), claimBlockReason);
+
+      const canShowDispute = Boolean(sharded && client.openDispute && campaign.phase === "proposed" && campaign.disputeEnd !== null && now <= campaign.disputeEnd);
+      disputeControls.hidden = !canShowDispute;
+      if (canShowDispute && sharded) {
+        const alreadyDisputed = openDisputes.some((d) => d.holderPkh === mine.pkh && d.holderSkh === mine.skh);
+        const atCap = openDisputes.length >= sharded.maxDisputes;
+        disputeButton.textContent = `Dispute root (${formatAda(sharded.disputeBond)} ADA bond)`;
+        disputeButton.disabled = busy || alreadyDisputed || atCap;
+        disputeReasonInput.disabled = busy || alreadyDisputed || atCap;
+        disputeHint.textContent = alreadyDisputed
+          ? "You already have an open dispute on this root."
+          : atCap
+            ? `Maximum of ${sharded.maxDisputes} open disputes reached.`
+            : `Locks ${formatAda(sharded.disputeBond)} ADA. Returned if upheld; added to campaign budget if rejected.`;
+      }
+    }
+
+    const canResolve = Boolean(sharded && client.resolveDispute && isOperator(operator, myKey));
+    const inDisputeWindow = campaign.phase === "proposed" && campaign.disputeEnd !== null && now <= campaign.disputeEnd;
+    disputesCard.hidden = !sharded || (!hasOpenDispute && !inDisputeWindow);
+    if (sharded && !disputesCard.hidden) {
+      disputeSummary.textContent = hasOpenDispute
+        ? `${openDisputes.length} of ${sharded.maxDisputes} open ${openDisputes.length === 1 ? "dispute" : "disputes"} · claims paused until quorum resolves.`
+        : `No open disputes · eligible holders can lock ${formatAda(sharded.disputeBond)} ADA during the dispute window (max ${sharded.maxDisputes}).`;
+      disputeList.replaceChildren(
+        ...openDisputes.map((d, idx) => {
+          const item = el("li", { className: "dispute-item" }, [
+            el("div", { className: "dispute-meta" }, [
+              el("strong", { textContent: `Dispute #${idx + 1} · ${formatAda(d.bond)} ADA bond` }),
+              el("span", { className: "label mono", textContent: `Holder ${shorten(d.holderPkh, 8, 6)}` }),
+            ]),
+            el("div", { className: "kv" }, [
+              el("span", { className: "label", textContent: "Reason hash" }),
+              hashChip(d.reasonHash, { what: "dispute reason hash" }),
+            ]),
+          ]);
+          if (canResolve) {
+            const upholdBtn = el("button", { className: "btn small", textContent: "Uphold (replace root)", disabled: busy });
+            const rejectBtn = el("button", { className: "btn secondary small", textContent: "Reject (keep bond)", disabled: busy });
+            upholdBtn.addEventListener(
+              "click",
+              txAction("resolve-dispute", disputeResult, "Dispute upheld; bond returned and root replaced.", () =>
+                client.resolveDispute!(idx, true, [...selectedCosigners]),
+              ),
+            );
+            rejectBtn.addEventListener(
+              "click",
+              txAction("resolve-dispute", disputeResult, "Dispute rejected; bond added to budget.", () =>
+                client.resolveDispute!(idx, false, [...selectedCosigners]),
+              ),
+            );
+            item.append(el("div", { className: "actions left" }, [upholdBtn, rejectBtn]));
+          }
+          return item;
+        }),
+      );
     }
 
     sponsorCard.hidden = !isSponsor(campaign, myKey);

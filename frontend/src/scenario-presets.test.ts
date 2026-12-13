@@ -12,6 +12,10 @@ it.each(Object.keys(presets) as Preset[])("runs %s without a provider", id=>{
   if(id==="double" || id==="veto")expect(steps.at(-1)?.passed).toBe(false);
   if(id==="double")expect(steps.at(-1)?.reason).toContain("unclaimed leaf");
   if(id==="quorum")expect(steps.map(s=>s.passed)).toEqual([true,false,true]);
+  if(id==="dispute"){
+    expect(steps.map(s=>s.passed)).toEqual([true,true,false,true,true]);
+    expect(steps[2]?.label).toContain("Claim blocked");
+  }
 });
 
 it("estimates throughput speedup for 500 and 16,000 holders with N=1 vs N=16", () => {

@@ -4,7 +4,7 @@ import fixture from "../../blueprint/scenario.json";
 
 const vm = new PlutusVM(EvaluationOptions.mainnet("PlutusV3"));
 const program = uplc.decodeProgram(fixture.compiledCode);
-const actions = ["claim","veto","refund","quorum","republish"] as const;
+const actions = ["claim","veto","refund","quorum","republish","dispute","dispute_reject"] as const;
 export type ProtocolAction = typeof actions[number];
 
 export function evaluateAction(action: ProtocolAction, prior: number) {

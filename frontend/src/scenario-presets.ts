@@ -10,6 +10,7 @@ export const presets = {
   veto: "Republish between vetoes and test the sponsor's two-veto limit.",
   quorum: "Try one approval, then meet the two-of-three threshold.",
   refund: "Refund the remaining budget after the deadline with unclaimed leaves.",
+  dispute: "A holder locks a 5 ADA bond to pause claims until the quorum upholds or rejects the dispute.",
   throughput: "Compare 500 and 16,000 claims at 1 per block (N = 1) vs 16 shards (N = 16).",
 } as const;
 export type Preset = keyof typeof presets;
@@ -22,6 +23,7 @@ export const titles: Record<Preset, string> = {
   veto: "Veto limit",
   quorum: "Quorum threshold",
   refund: "Refund after deadline",
+  dispute: "Holder dispute",
   throughput: "Sharded throughput (N=1 vs N=16)",
 };
 
@@ -74,6 +76,8 @@ export const RULES = {
   republish: "campaign.ak Publish: dispute_end >= upper + dispute_window",
   quorum: "quorum.ak approved: count(signers in extra_signatories) >= threshold",
   refund: "campaign.ak Refund: lower > datum.claim_deadline and the sponsor signs",
+  dispute: "sharded.ak OpenDispute / ClaimShard / ResolveDispute: bond locked in Config, cfg.disputes == [] required for ClaimShard, quorum resolves",
+  dispute_reject: "sharded.ak ResolveDispute(uphold=False): bond stays in Config budget and disputes clear",
 } as const;
 
 function eventSentence(event: PositionEvent, end: number): string {
@@ -165,11 +169,12 @@ export function stepsFor(id: Preset, scenario: Scenario): Step[] {
     }
     return steps;
   }
-  const actions: Record<"double" | "veto" | "quorum" | "refund", [ProtocolAction, number][]> = {
+  const actions: Record<"double" | "veto" | "quorum" | "refund" | "dispute", [ProtocolAction, number][]> = {
     double: [["claim", 0], ["claim", 1]],
     veto: [["veto", 0], ["republish", 1], ["veto", 1], ["republish", 2], ["veto", 2]],
     quorum: [["quorum", 1], ["quorum", 2]],
     refund: [["refund", 0]],
+    dispute: [["dispute", 0], ["dispute", 1], ["dispute", 2], ["dispute_reject", 0]],
   };
   const first = leaves[0] ? holderName(holderOfKey(leaves[0].pkh)) : holderName(0);
   const sentences: Record<ProtocolAction, (prior: number) => string> = {
@@ -179,6 +184,14 @@ export function stepsFor(id: Preset, scenario: Scenario): Step[] {
     republish: () => "The operator publishes a corrected root.",
     quorum: (prior) => `The operator publishes the root with ${prior} of 3 signatures.`,
     refund: () => "After the claim deadline, the sponsor takes back the unclaimed budget.",
+    dispute: (prior) =>
+      prior === 0
+        ? `${first} opens a dispute with a 5.00 ADA bond and a reason hash.`
+        : prior === 1
+          ? `${first} tries to claim while the dispute is open.`
+          : "The quorum upholds the dispute: the 5.00 ADA bond returns to the holder and the root is vetoed.",
+    dispute_reject: () =>
+      "Alternative outcome: the quorum rejects the dispute, keeping the 5.00 ADA bond in the campaign budget.",
   };
   for (const [action, prior] of actions[id]) {
     const verdict = evaluateAction(action, prior);
@@ -188,14 +201,29 @@ export function stepsFor(id: Preset, scenario: Scenario): Step[] {
       bitmap = bitmapSet(bitmap, 0);
     }
     if (verdict.passed && action === "refund") balance = 0n;
+    if (verdict.passed && action === "dispute_reject") balance += 5_000_000n;
     const remedy =
       action === "claim"
         ? "Choose an unclaimed leaf. A spent leaf cannot be claimed again."
         : action === "veto"
           ? "The veto limit is exhausted. A further veto needs a new campaign with different terms."
-          : "Supply approvals from at least two distinct quorum members.";
+          : action === "dispute"
+            ? "Wait for the quorum to resolve all open disputes before claiming."
+            : "Supply approvals from at least two distinct quorum members.";
+    const stepLabel =
+      action === "quorum"
+        ? `Publish with ${prior} of 3 signers`
+        : action === "dispute"
+          ? prior === 0
+            ? "Open dispute (5 ADA bond)"
+            : prior === 1
+              ? "Claim blocked while disputed"
+              : "Quorum upholds dispute"
+          : action === "dispute_reject"
+            ? "Quorum rejects dispute"
+            : action;
     steps.push({
-      label: action === "quorum" ? `Publish with ${prior} of 3 signers` : action,
+      label: stepLabel,
       ...verdict,
       reason: verdict.passed ? verdict.reason : verdict.reason + " · " + remedy,
       balance,

@@ -7,4 +7,8 @@ it("evaluates successful and rejected campaign spends offline", () => {
   expect(evaluateAction("refund",0).passed).toBe(true);
   expect(evaluateAction("quorum",1).passed).toBe(false);
   expect(evaluateAction("quorum",2).passed).toBe(true);
+  expect(evaluateAction("dispute",0).passed).toBe(true);
+  expect(evaluateAction("dispute",1).passed).toBe(false);
+  expect(evaluateAction("dispute",2).passed).toBe(true);
+  expect(evaluateAction("dispute_reject",0).passed).toBe(true);
 });

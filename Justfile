@@ -42,6 +42,9 @@ deploy-campaign version="2" budget="20000000" dispute="360" duration="86400" *fl
 build-frontend:
     @just -f frontend/Justfile build
 
+e2e:
+    @just -f frontend/Justfile e2e
+
 test-frontend:
     @just -f frontend/Justfile test
 

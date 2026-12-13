@@ -35,3 +35,7 @@ off-chain/leaves-*.json
 off-chain/campaign.json
 CLAUDE.md
 AGENTS.md
+
+# Playwright output
+frontend/e2e-results/
+frontend/playwright-report/

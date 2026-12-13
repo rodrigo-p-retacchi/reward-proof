@@ -241,6 +241,10 @@ just unpause
 
 To rebuild the Aiken parity cases, run `npx tsx scripts/gen-merkle-parity.ts` from `off-chain/`.
 
+### Browser end-to-end tests
+
+`just e2e` opens the app in Chromium against a simulated chain and walks it like a user: claiming (including a double click), a wallet outside the split, the dispute window, refunds after the deadline, every Scenario lab example, bad inputs, the lab intro, back and forward between pages, phone width and an axe accessibility check. It needs no wallet and makes no network calls; a test fails if the page tries to reach Blockfrost. On a failure, the trace, screenshot and video are in `frontend/e2e-results/`.
+
 ## Design notes
 
 - The Merkle root is the only thing the operator publishes. Anyone can recompute it from the attribution data, so the sponsor can check it before it becomes final.

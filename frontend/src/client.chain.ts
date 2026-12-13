@@ -311,10 +311,22 @@ export class ChainCampaignClient implements CampaignClient {
     return toCampaign(deployment.campaignId, datum, utxo);
   }
 
-  private async campaignOutput(contract: CampaignContract, id: string) {
+  private async campaignOutput(contract: CampaignContract, id: string, shardedPolicy?: string) {
     const address = contract.scripts.address;
     const unit = contract.scripts.policyId + id;
-    const [row] = await this.provider.get(`addresses/${address}/utxos/${unit}?page=1&count=1`);
+    let rows: { tx_hash: string; output_index: number; amount: UTxO["output"]["amount"]; inline_datum?: string }[];
+    try {
+      rows = await this.provider.get(`addresses/${address}/utxos/${unit}?page=1&count=1`);
+    } catch (error) {
+      // A sharded campaign whose budget was fully refunded has no outputs left anywhere: its
+      // campaign token was burned. Say so instead of surfacing the indexer's not-found reply.
+      if (shardedPolicy && /404|not found/i.test(String(error))) {
+        const asset = (await this.provider.get(`assets/${shardedPolicy}${id}`).catch(() => null)) as { quantity?: string } | null;
+        if (asset?.quantity === "0") throw new Error("This campaign is closed: its remaining budget was refunded to the sponsor, so there is nothing left to claim.");
+      }
+      throw error;
+    }
+    const [row] = rows;
     if (!row?.inline_datum) return undefined;
     const utxo: UTxO = {
       input: { txHash: row.tx_hash, outputIndex: row.output_index },
@@ -394,7 +406,7 @@ export class ChainCampaignClient implements CampaignClient {
     const base = this.session ?? (await this.reader());
     const pendingBefore = loadPendingDeploys();
     const { campaignId, deployment, hasAttribution } = this.resolveTarget(base.deployment, pendingBefore);
-    const currentOutput = this.campaignOutput(base.contract, campaignId).then((found) => {
+    const currentOutput = this.campaignOutput(base.contract, campaignId, base.sharded.scripts.policyId).then((found) => {
       if (found) onCampaign?.(toCampaign(campaignId, found.datum, found.utxo));
       return found;
     });

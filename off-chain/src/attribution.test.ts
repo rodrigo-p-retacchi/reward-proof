@@ -328,6 +328,11 @@ describe("attribute v2 (time-weighted)", () => {
     expect(b * 500n).toBeLessThanOrEqual(a);
   });
 
+  it("reproduces the 100 ADA worked example in the protocol specification", () => {
+    expect(attribute([event(100,[holder(A,600n)]),event(198,[holder(B,600n)])],
+      {budget:100_000_000n,fromSlot:100,toSlot:199,version:2}).map(l=>l.amount)).toEqual([98_039_215n,1_960_784n]);
+  });
+
   it("pays the same for the same LP and duration regardless of start slot", () => {
     const events = [
       event(110, [holder(A, 50n)]),

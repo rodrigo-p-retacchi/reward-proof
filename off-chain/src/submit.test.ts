@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isOnChain, isPermanentFailure, submitOnce } from "./submit.js";
+import { failureText, isOnChain, isPermanentFailure, submitOnce } from "./submit.js";
 
 const HASH = "ab".repeat(32);
 
@@ -77,5 +77,30 @@ describe("submitOnce", () => {
     expect(isPermanentFailure("OutsideValidityIntervalUTxO")).toBe(true);
     expect(isPermanentFailure(new Error("BadInputsUTxO"))).toBe(false);
     expect(isPermanentFailure(new Error("fetch failed"))).toBe(false);
+  });
+});
+
+describe("failureText", () => {
+  it("keeps the ledger reason from the cause of a wrapped refusal", () => {
+    const ledger = new Error('{"status_code":400,"message":"ConwayUtxowFailure (MissingVKeyWitnessesUTXOW ...)"}');
+    const wrapped = new Error("the ledger refused the transaction", { cause: ledger });
+    const text = failureText(wrapped);
+    expect(text).toContain("the ledger refused the transaction");
+    expect(text).toContain("MissingVKeyWitnessesUTXOW");
+    expect(isPermanentFailure(wrapped)).toBe(true);
+  });
+
+  it("reads the info field of a wallet error object", () => {
+    expect(failureText({ code: -2, info: "ValueNotConservedUTxO" })).toContain("ValueNotConservedUTxO");
+  });
+
+  it("puts the cause in the final message when every attempt is refused", async () => {
+    const built = {
+      txHash: HASH,
+      async submit() {
+        throw new Error("refused", { cause: new Error("OutputTooSmallUTxO") });
+      },
+    };
+    await expect(submitOnce(built, { async fetchUTxOs() { return []; } }, { sleep: async () => {} })).rejects.toThrow(/OutputTooSmallUTxO/);
   });
 });

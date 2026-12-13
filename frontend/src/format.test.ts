@@ -38,3 +38,19 @@ describe("readableError with provider responses", () => {
     expect(readableError(new Error('{"unexpected":true}'))).toBe("The network provider returned an error. Try again.");
   });
 });
+
+describe("refused transactions", () => {
+  const hash = "e7".repeat(32);
+
+  it("explains a known ledger reason in plain words and keeps the raw reason", () => {
+    const text = readableError(new Error(`Transaction ${hash} was not accepted. the ledger refused the transaction Ledger reason: OutsideValidityInterval`));
+    expect(text).toContain("The network refused the transaction, so nothing was spent.");
+    expect(text).toContain("expired before it reached the network");
+    expect(text).toContain("Network reason: OutsideValidityInterval");
+  });
+
+  it("says when the network gave no reason", () => {
+    const text = readableError(new Error(`Transaction ${hash} was not accepted. the ledger refused the transaction`));
+    expect(text).toContain("No reason came back from the network.");
+  });
+});

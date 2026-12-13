@@ -14,9 +14,37 @@ const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 const PERMANENT =
   /ScriptFailure|PlutusFailure|ValidationTagMismatch|MissingScriptWitnesses|ExtraneousScriptWitnesses|MissingVKeyWitnesses|ValueNotConserved|OutsideValidityInterval|FeeTooSmall|OutputTooSmall|MaxTxSizeUTxO|ExUnitsTooBig|InsufficientCollateral/;
 
+function textOf(value: unknown): string {
+  if (value instanceof Error) return value.message;
+  if (typeof value === "string") return value;
+  if (value === undefined || value === null) return "";
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return String(value);
+  }
+}
+
+/** The error's message followed by every cause under it, so the ledger's own reason is not lost. */
+export function failureText(error: unknown): string {
+  const parts: string[] = [];
+  let current: unknown = error;
+  for (let depth = 0; depth < 5 && current !== undefined && current !== null; depth++) {
+    const text = textOf(current).trim();
+    if (text && !parts.some((part) => part.includes(text))) parts.push(text);
+    const next = current instanceof Error ? current.cause : (current as { cause?: unknown }).cause;
+    if (next === undefined && typeof current === "object") {
+      const extra = (current as { info?: unknown; data?: unknown }).info ?? (current as { data?: unknown }).data;
+      const extraText = textOf(extra).trim();
+      if (extraText && !parts.some((part) => part.includes(extraText))) parts.push(extraText);
+    }
+    current = next;
+  }
+  return parts.join(" Ledger reason: ");
+}
+
 export function isPermanentFailure(error: unknown): boolean {
-  const text = error instanceof Error ? error.message : typeof error === "string" ? error : JSON.stringify(error ?? "");
-  return PERMANENT.test(text);
+  return PERMANENT.test(failureText(error));
 }
 
 export async function isOnChain(lookup: TxLookup, txHash: string): Promise<boolean> {
@@ -53,6 +81,6 @@ export async function submitOnce(built: Submittable, lookup: TxLookup, options: 
     }
   }
   if (await isOnChain(lookup, built.txHash)) return built.txHash;
-  const reason = failure instanceof Error ? failure.message : String(failure);
+  const reason = failureText(failure);
   throw new Error(`Transaction ${built.txHash} was not accepted. ${reason}`);
 }

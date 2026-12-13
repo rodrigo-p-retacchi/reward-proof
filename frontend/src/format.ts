@@ -34,10 +34,32 @@ function providerMessage(text: string): string | null {
   return "The network provider returned an error. Try again.";
 }
 
+const LEDGER_REASONS: [RegExp, string][] = [
+  [/OutsideValidityInterval/, "The transaction expired before it reached the network. Sign it within a few minutes of preparing it."],
+  [/BadInputsUTxO/, "One of the wallet coins it spends was already used. Wait for your last transaction to confirm, then try again."],
+  [/ValueNotConserved|InsufficientFunds|UTxOBalanceInsufficient/, "The wallet does not hold enough ADA for the budget plus fees."],
+  [/MissingVKeyWitnesses/, "A required signature is missing. Sign with the wallet whose address funds the campaign."],
+  [/OutputTooSmall/, "One output is below the network's minimum ADA per output."],
+  [/MaxTxSize/, "The transaction is larger than the network allows."],
+  [/ScriptFailure|PlutusFailure|ValidationTagMismatch/, "A contract rule refused the transaction."],
+  [/FeeTooSmall/, "The fee was too low for the network."],
+];
+
+/** Plain words for a refused transaction, with the ledger's own reason kept for support. */
+function ledgerMessage(text: string): string | null {
+  const refused = /^Transaction ([0-9a-f]{64}) was not accepted\./.exec(text);
+  if (!refused) return null;
+  const reasonAt = text.indexOf("Ledger reason:");
+  const reason = reasonAt >= 0 ? text.slice(reasonAt + "Ledger reason:".length).trim() : "";
+  const plain = LEDGER_REASONS.find(([pattern]) => pattern.test(text))?.[1];
+  const head = `The network refused the transaction, so nothing was spent.${plain ? ` ${plain}` : ""}`;
+  return reason ? `${head} Network reason: ${reason}` : `${head} No reason came back from the network.`;
+}
+
 export function readableError(error: unknown): string {
   const text = rawError(error);
   if (text === null) return "Something went wrong. Try again.";
-  return providerMessage(text) ?? text;
+  return ledgerMessage(text) ?? providerMessage(text) ?? text;
 }
 
 function rawError(error: unknown): string | null {

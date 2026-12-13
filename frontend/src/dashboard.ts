@@ -433,7 +433,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
         checks: found.checks,
       });
       const valid = found.checks.every((check) => check.passed || check.optional);
-      const unit = state.overview?.campaign.rewardUnit ?? "lovelace";
+      const unit = found.rewardUnit ?? state.overview?.campaign.rewardUnit ?? "lovelace";
       const save = el("button", { className: "btn secondary small", textContent: "Download evidence" });
       save.addEventListener("click", () => downloadText(`claim-${found.txHash.slice(0, 12)}.json`, evidenceJson(evidence)));
       claimCheckResult.className = `result ${valid ? "ok success" : "bad error"}`;
@@ -764,7 +764,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     connectButton.disabled = busy && state.address === null;
     verifyButton.disabled = busy || overview?.campaign.root == null;
     evidenceButton.disabled = overview === null;
-    claimCheckButton.disabled = busy || overview === null;
+    claimCheckButton.disabled = busy;
     verifyHero.disabled = busy || overview?.campaign.root == null;
 
     campaignSelect.disabled = busy;

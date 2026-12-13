@@ -82,6 +82,7 @@ export type RootCheck = {
 export type ClaimCheck = { label: string; passed: boolean; optional?: boolean };
 
 export type ClaimEvidence = {
+  rewardUnit?: string;
   txHash: string;
   campaignId: string;
   index: number;

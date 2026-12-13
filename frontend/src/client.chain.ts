@@ -342,10 +342,12 @@ export class ChainCampaignClient implements CampaignClient {
   async verifyClaim(txHash: string): Promise<ClaimEvidence> {
     const hash = txHash.trim().toLowerCase();
     if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error("A transaction hash has 64 hexadecimal characters.");
-    const { deployment, contract, datum } = await this.read();
-    const attribution = await this.resolved(deployment);
-    const [tx, info, latest]: [ChainTx, { block: string; block_height: number | null; block_time: number }, { height: number }] =
+    const base = this.session ?? await this.reader();
+    const deployment = selectCampaignEntry(base.deployment, this.selectedCampaignId);
+    const contract = base.contract;
+    const [attribution, tx, info, latest]: [ResolvedAttribution, ChainTx, { block: string; block_height: number | null; block_time: number }, { height: number }] =
       await Promise.all([
+        this.resolved(deployment),
         this.reads.get(`txs/${hash}/utxos`),
         this.provider.get(`txs/${hash}`),
         this.provider.get("blocks/latest"),
@@ -356,7 +358,7 @@ export class ChainCampaignClient implements CampaignClient {
       campaignAddress: contract.scripts.address,
       campaignPolicy: contract.scripts.policyId,
       receiptPolicy: contract.scripts.receiptPolicyId,
-      rows: rewardRows(attributedLeaves(attribution), datum, PREPROD_NETWORK_ID),
+      rows: attributedLeaves(attribution).map(leaf => ({ ...leaf, address: addressOf(leaf), claimed: false })),
     });
   }
 

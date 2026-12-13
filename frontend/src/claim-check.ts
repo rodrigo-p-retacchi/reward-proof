@@ -83,6 +83,7 @@ export function checkClaim(txHash: string, tx: ChainTx, block: ChainBlock, conte
 
   return {
     txHash,
+    rewardUnit: unit,
     campaignId: context.campaignId,
     index,
     holder: row.address,

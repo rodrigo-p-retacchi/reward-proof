@@ -2,6 +2,7 @@ import type { UTxO } from "@meshsdk/core";
 import { describe, expect, it } from "vitest";
 import { attribute, treeFor, type CampaignDatum } from "reward-proof-off-chain";
 import {
+  cachedTransactionReads,
   attributedLeaves,
   ChainCampaignClient,
   leafOf,
@@ -228,4 +229,16 @@ describe("ChainCampaignClient.connect", () => {
     });
     await expect(client.connect("lace")).rejects.toThrow("Lace did not respond. Open Lace, unlock it and try again.");
   });
+});
+
+it("shares concurrent transaction IO and retries a failed read", async () => {
+  let calls = 0;
+  const reads = cachedTransactionReads({ get: async () => {
+    if (++calls === 1) throw new Error("offline");
+    return { inputs: [], outputs: [] };
+  } });
+  const path = "txs/" + "11".repeat(32) + "/utxos";
+  await expect(reads.get(path)).rejects.toThrow("offline");
+  await Promise.all([reads.get(path), reads.get(path)]);
+  expect(calls).toBe(2);
 });

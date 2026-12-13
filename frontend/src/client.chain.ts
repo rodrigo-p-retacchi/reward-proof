@@ -158,8 +158,22 @@ export function recomputeRoot(
   };
 }
 
+export function cachedTransactionReads(fetcher: Pick<BlockfrostProvider, "get">): Pick<BlockfrostProvider, "get"> {
+  const reads = new Map<string, Promise<any>>();
+  return { get(path: string) {
+    if (!/^txs\/[0-9a-f]{64}\/(utxos|cbor)$/.test(path)) return fetcher.get(path);
+    let pending = reads.get(path);
+    if (!pending) {
+      pending = fetcher.get(path).catch((error: unknown) => { reads.delete(path); throw error; });
+      reads.set(path, pending);
+    }
+    return pending;
+  } };
+}
+
 export class ChainCampaignClient implements CampaignClient {
   private readonly provider: BlockfrostProvider;
+  private readonly reads: Pick<BlockfrostProvider, "get">;
   private readonly load: () => Promise<PreprodDeployment>;
   private readonly enableWallet: (walletId: string) => Promise<BrowserWallet>;
   private readonly enableTimeoutMs: number;
@@ -174,6 +188,7 @@ export class ChainCampaignClient implements CampaignClient {
 
   constructor(options: ChainClientOptions = {}) {
     this.provider = new BlockfrostProvider(options.blockfrostUrl ?? `${location.origin}/blockfrost`);
+    this.reads = cachedTransactionReads(this.provider);
     this.load = options.loadDeployment ?? (() => loadDeployment());
     this.enableWallet = options.enableWallet ?? ((id) => BrowserWallet.enable(id));
     this.enableTimeoutMs = options.enableTimeoutMs ?? WALLET_ENABLE_TIMEOUT_MS;
@@ -226,6 +241,18 @@ export class ChainCampaignClient implements CampaignClient {
     return toCampaign(deployment.campaignId, datum, utxo);
   }
 
+  private async campaignOutput(contract: CampaignContract, id: string) {
+    const address = contract.scripts.address;
+    const unit = contract.scripts.policyId + id;
+    const [row] = await this.provider.get(`addresses/${address}/utxos/${unit}?page=1&count=1`);
+    if (!row?.inline_datum) return undefined;
+    const utxo: UTxO = {
+      input: { txHash: row.tx_hash, outputIndex: row.output_index },
+      output: { address, amount: row.amount, plutusData: row.inline_datum },
+    };
+    return { utxo, datum: decodeDatum(row.inline_datum) };
+  }
+
   async getOverview(): Promise<Overview> {
     const base = this.session ?? (await this.reader());
     const deployment = selectCampaignEntry(base.deployment, this.selectedCampaignId);
@@ -235,7 +262,7 @@ export class ChainCampaignClient implements CampaignClient {
     let activity: ActivityRow[];
     if (cachedHistory) {
       [found, attribution] = await Promise.all([
-        base.contract.fetchCampaign(deployment.campaignId),
+        this.campaignOutput(base.contract, deployment.campaignId),
         this.resolved(deployment),
       ]);
       if (!found) throw new Error(`Campaign ${deployment.campaignId} was not found on preprod.`);
@@ -247,7 +274,7 @@ export class ChainCampaignClient implements CampaignClient {
     } else {
       let fetched: { rows: ActivityRow[]; complete: boolean };
       [found, attribution, fetched] = await Promise.all([
-        base.contract.fetchCampaign(deployment.campaignId),
+        this.campaignOutput(base.contract, deployment.campaignId),
         this.resolved(deployment),
         this.activity(base.contract, deployment.campaignId, undefined, deployment.quorum?.signers).catch(() => ({ rows: [], complete: false })),
       ]);
@@ -318,7 +345,7 @@ export class ChainCampaignClient implements CampaignClient {
     const attribution = await this.resolved(deployment);
     const [tx, info, latest]: [ChainTx, { block: string; block_height: number | null; block_time: number }, { height: number }] =
       await Promise.all([
-        this.provider.get(`txs/${hash}/utxos`),
+        this.reads.get(`txs/${hash}/utxos`),
         this.provider.get(`txs/${hash}`),
         this.provider.get("blocks/latest"),
       ]);
@@ -445,7 +472,7 @@ export class ChainCampaignClient implements CampaignClient {
   private async step(contract: CampaignContract, unit: string, txHash: string): Promise<ActivityStep> {
     const known = this.steps.get(txHash);
     if (known) return known;
-    const utxos = await this.provider.get(`txs/${txHash}/utxos`);
+    const utxos = await this.reads.get(`txs/${txHash}/utxos`);
     const output = (utxos.outputs as { address: string; inline_datum?: string | null; amount: { unit: string }[] }[]).find(
       (o) => o.address === contract.scripts.address && o.inline_datum && o.amount.some((a) => a.unit === unit),
     );
@@ -483,7 +510,7 @@ export class ChainCampaignClient implements CampaignClient {
     const key = deployment.campaignId;
     let pending = this.attributions.get(key);
     if (!pending) {
-      pending = resolveAttribution(deployment.attribution, this.provider).catch((error: unknown) => {
+      pending = resolveAttribution(deployment.attribution, this.reads as BlockfrostProvider).catch((error: unknown) => {
         this.attributions.delete(key);
         throw error;
       });

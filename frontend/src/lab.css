@@ -479,6 +479,10 @@ body.lab-mode {
   margin-bottom: var(--s3);
 }
 
+.claim-dots-row .label {
+  white-space: nowrap;
+}
+
 .claim-dots {
   display: flex;
   flex-wrap: wrap;
@@ -508,6 +512,24 @@ body.lab-mode {
   margin: 0;
   padding: var(--s2) var(--s3);
   border-radius: 8px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.step-exact {
+  margin-top: var(--s2);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.step-exact summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.step-exact-rule {
+  display: block;
+  margin-top: var(--s1);
   font-family: var(--mono);
   font-size: 12px;
   overflow-wrap: anywhere;

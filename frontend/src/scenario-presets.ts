@@ -24,7 +24,7 @@ export const titles: Record<Preset, string> = {
   quorum: "Quorum threshold",
   refund: "Refund after deadline",
   dispute: "Holder dispute",
-  throughput: "Sharded throughput (N=1 vs N=16)",
+  throughput: "16,000 holders claiming at once",
 };
 
 export function throughputEstimate(holders: number, shards: number, blockSec = 20): { blocks: number; seconds: number; label: string } {
@@ -79,6 +79,20 @@ export const RULES = {
   dispute: "sharded.ak OpenDispute / ClaimShard / ResolveDispute: bond locked in Config, cfg.disputes == [] required for ClaimShard, quorum resolves",
   dispute_reject: "sharded.ak ResolveDispute(uphold=False): bond stays in Config budget and disputes clear",
 } as const;
+
+/** What each contract check means, in plain words. The exact rule above stays one click away. */
+export const PLAIN_RULES: Record<string, string> = {
+  [RULES.fund]: "The contract accepts it: the campaign holds the full budget and its own token.",
+  [RULES.event]: "Nothing on chain yet. This LP change only counts toward the split.",
+  [RULES.claim]: "Each holder can claim once, and only the amount in the published split.",
+  [RULES.merkle]: "The claim must match the published split exactly.",
+  [RULES.veto]: "The sponsor can veto only during the dispute window, and only a limited number of times.",
+  [RULES.republish]: "A corrected split opens a fresh dispute window.",
+  [RULES.quorum]: "Publishing needs enough operator signatures.",
+  [RULES.refund]: "Only the sponsor can take back what is left, and only after the deadline.",
+  [RULES.dispute]: "An open dispute pauses claims until the quorum decides. The bond is held meanwhile.",
+  [RULES.dispute_reject]: "A rejected dispute keeps the bond in the campaign budget.",
+};
 
 function eventSentence(event: PositionEvent, end: number): string {
   const who = holderName(event.holder);
@@ -140,12 +154,12 @@ export function stepsFor(id: Preset, scenario: Scenario): Step[] {
     const t16kx1 = throughputEstimate(16_000, 1);
     const t16kx16 = throughputEstimate(16_000, 16);
     const summaryChanges: StepChange[] = [
-      { label: "500 holders (N = 1 → N = 16)", before: t500x1.label, after: t500x16.label },
-      { label: "16,000 holders (N = 1 → N = 16)", before: t16kx1.label, after: t16kx16.label },
+      { label: "500 holders, budget in 1 part → 16 parts", before: t500x1.label, after: t500x16.label },
+      { label: "16,000 holders, budget in 1 part → 16 parts", before: t16kx1.label, after: t16kx16.label },
     ];
     steps[0] = {
       ...steps[0]!,
-      sentence: `Sharding splits the budget across 16 UTxOs (Config as reference input): 500 holders drop from ${t500x1.label} to ${t500x16.label}; 16,000 holders drop from ${t16kx1.label} to ${t16kx16.label}.`,
+      sentence: `The budget is split into 16 parts, so 16 holders can claim in the same block. 16,000 holders finish in ${t16kx16.label} instead of ${t16kx1.label}, and 500 holders in ${t500x16.label} instead of ${t500x1.label}.`,
       changes: summaryChanges,
     };
     for (const leaf of leaves) {
@@ -162,7 +176,7 @@ export function stepsFor(id: Preset, scenario: Scenario): Step[] {
         reason: `Shard ${shardIdx} spends independently with Config as reference input · N=1 takes block ${leaf.index + 1}, N=16 takes block ${shardedBlock}`,
         balance,
         bitmap,
-        sentence: `With N = 16 shards, ${holderName(holderOfKey(leaf.pkh))} claims ${ada(leaf.amount)} on shard ${shardIdx} in block ${shardedBlock} (vs block ${leaf.index + 1} with N = 1).`,
+        sentence: `${holderName(holderOfKey(leaf.pkh))} claims ${ada(leaf.amount)} from part ${shardIdx + 1} in block ${shardedBlock}. With the budget in one part, this claim would wait until block ${leaf.index + 1}.`,
         rule: RULES.merkle,
         changes: leaf.index === leaves.length - 1 ? summaryChanges : [],
       });
@@ -186,7 +200,7 @@ export function stepsFor(id: Preset, scenario: Scenario): Step[] {
     refund: () => "After the claim deadline, the sponsor takes back the unclaimed budget.",
     dispute: (prior) =>
       prior === 0
-        ? `${first} opens a dispute with a 5.00 ADA bond and a reason hash.`
+        ? `${first} opens a dispute with a 5.00 ADA bond and a written reason.`
         : prior === 1
           ? `${first} tries to claim while the dispute is open.`
           : "The quorum upholds the dispute: the 5.00 ADA bond returns to the holder and the root is vetoed.",

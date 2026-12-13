@@ -133,12 +133,14 @@ describe("scenario lab step through", () => {
     expect([...card.querySelectorAll(".step-change")].map((n) => n.textContent)).toEqual(["Campaign balance50.00 ADA → 40.00 ADA"]);
     expect(card.querySelectorAll(".claim-dot")).toHaveLength(5);
     expect(card.querySelectorAll(".claim-dot.filled")).toHaveLength(1);
-    expect(card.querySelector(".step-rule")!.textContent).toContain("✓ campaign.ak Claim: bitmap.set(claimed, index) needs the bit unset");
+    expect(card.querySelector(".step-rule")!.textContent).toContain("✓ Each holder can claim once");
+    expect(card.querySelector(".step-exact-rule")!.textContent).toContain("campaign.ak Claim: bitmap.set(claimed, index) needs the bit unset");
+    expect(card.querySelector(".claim-dots-row .label")!.textContent).toBe("Claimed: 1 of 5 holders");
 
     const next = [...host.querySelectorAll<HTMLButtonElement>(".step-controls button")].find((b) => b.textContent === "Next")!;
     next.click();
     expect(card.querySelector(".step-rule")!.className).toContain("bad");
-    expect(card.querySelector(".step-rule")!.textContent).toContain("✗ campaign.ak Claim");
+    expect(card.querySelector(".step-rule")!.textContent).toContain("✗ Each holder can claim once");
     expect(card.querySelector(".step-remedy")!.textContent).toContain("Choose an unclaimed leaf");
     expect(card.querySelector(".step-change.none")).not.toBeNull();
   });

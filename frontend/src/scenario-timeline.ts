@@ -2,7 +2,9 @@ import { bitmapIsSet } from "reward-proof-off-chain";
 import { el } from "./dom.js";
 import { ada, lovelaceTip } from "./lab-format.js";
 import { flash, reveal } from "./lab-flash.js";
-import type { Step, StepChange } from "./scenario-presets.js";
+import { PLAIN_RULES, type Step, type StepChange } from "./scenario-presets.js";
+
+const MAX_DOTS = 20;
 
 export type TimelineOptions = {
   /** One name per leaf, in leaf order, to draw the claim bitmap as dots. */
@@ -43,9 +45,12 @@ export function timeline(steps: Step[], initial = 0, moved = (_index: number) =>
   const sentence = el("p", { className: "step-sentence" });
   const changeList = el("dl", { className: "step-changes" });
   const dots = el("div", { className: "claim-dots", role: "img" });
-  const dotsRow = el("div", { className: "claim-dots-row" }, [el("span", { className: "label", textContent: "Claimed" }), dots]);
+  const dotsLabel = el("span", { className: "label" });
+  const dotsRow = el("div", { className: "claim-dots-row" }, [dotsLabel, dots]);
   const rule = el("p", { className: "step-rule" });
-  const card = el("div", { className: "step-card", ariaLive: "polite" }, [counter, sentence, changeList, dotsRow, rule]);
+  const exactRule = el("code", { className: "step-exact-rule" });
+  const exact = el("details", { className: "step-exact" }, [el("summary", { textContent: "Exact rule in the contract" }), exactRule]);
+  const card = el("div", { className: "step-card", ariaLive: "polite" }, [counter, sentence, changeList, dotsRow, rule, exact]);
   const list = el("ol", { className: "step-list" });
   const items = steps.map((step, i) => {
     const button = el("button", { className: "step-row", type: "button" }, [
@@ -106,8 +111,11 @@ export function timeline(steps: Step[], initial = 0, moved = (_index: number) =>
     else changeList.removeAttribute("title");
 
     const names = options.leafNames ?? [];
+    // One dot per holder reads well for a handful of people; past that, the count says more.
+    const showDots = names.length <= MAX_DOTS;
+    dots.hidden = !showDots;
     dots.replaceChildren(
-      ...names.map((name, leaf) => {
+      ...(showDots ? names : []).map((name, leaf) => {
         const now = claimed(step.bitmap, leaf);
         const was = index > 0 && claimed(before.bitmap, leaf);
         const dot = el("span", { className: `claim-dot${now ? " filled" : ""}${now && !was && index > 0 ? " new" : ""}`, title: `${name}: ${now ? "claimed" : "not claimed"}` });
@@ -116,13 +124,19 @@ export function timeline(steps: Step[], initial = 0, moved = (_index: number) =>
     );
     const claimedCount = names.filter((_, leaf) => claimed(step.bitmap, leaf)).length;
     dots.setAttribute("aria-label", `${claimedCount} of ${names.length} holders have claimed`);
+    dotsLabel.textContent = `Claimed: ${claimedCount.toLocaleString("en-US")} of ${names.length.toLocaleString("en-US")} holders`;
+    dotsLabel.title = showDots ? "One dot per holder. A filled dot has claimed." : "";
 
     rule.className = `step-rule ${step.checked === false ? "info" : step.passed ? "ok" : "bad"}`;
     const remedy = !step.passed && step.reason.includes(" · ") ? step.reason.slice(step.reason.indexOf(" · ") + 3) : "";
+    const plain = step.rule ? PLAIN_RULES[step.rule] : undefined;
     rule.replaceChildren(
-      `${mark(step)} ${step.rule ?? step.reason}`,
+      `${mark(step)} ${plain ?? step.rule ?? step.reason}`,
       ...(remedy ? [el("span", { className: "step-remedy", textContent: remedy })] : []),
     );
+
+    exact.hidden = !plain;
+    exactRule.textContent = plain ? step.rule! : "";
 
     items.forEach((item, i) => {
       item.className = i === index ? "current" : i < index ? "done" : "";

@@ -835,11 +835,14 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     const choices = overview.campaigns ?? [];
     campaignBar.hidden = choices.length <= 1 || !client.selectCampaign;
     if (!campaignBar.hidden) {
+      // Campaigns found on chain share a generic name; add the start of the id so they can be told apart.
+      const names = choices.map((choice) => campaignOptionText(choice.label));
+      const repeated = (name: string) => names.filter((other) => other === name).length > 1;
       campaignSelect.replaceChildren(
-        ...choices.map((choice) =>
+        ...choices.map((choice, i) =>
           el("option", {
             value: choice.id,
-            textContent: campaignOptionText(choice.label),
+            textContent: repeated(names[i]!) ? `${names[i]} · ${choice.id.slice(0, 6)}` : names[i]!,
             title: `Campaign id ${choice.id}`,
             selected: choice.id === overview.campaign.id,
           }),
@@ -1135,7 +1138,8 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     const selectedChoice = overview.campaigns?.find((choice) => choice.id === campaign.id);
     const selectedOption = campaignSelect.selectedOptions[0];
     if (selectedChoice && selectedOption) {
-      const text = campaignOptionText(selectedChoice.label, status.label);
+      const suffix = selectedOption.textContent?.endsWith(` · ${campaign.id.slice(0, 6)}`) ? ` · ${campaign.id.slice(0, 6)}` : "";
+      const text = campaignOptionText(selectedChoice.label, status.label) + suffix;
       if (selectedOption.textContent !== text) selectedOption.textContent = text;
     }
     statusPill.textContent = status.label;

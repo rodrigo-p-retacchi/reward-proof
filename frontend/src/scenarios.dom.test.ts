@@ -24,7 +24,7 @@ describe("scenarios multi-campaign lab", () => {
     const newBtn = [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "New campaign")!;
 
     expect(select.options).toHaveLength(1);
-    expect(new URLSearchParams(location.search).get("campaign")).toBe("lab-1");
+    expect(new URLSearchParams(location.search).get("lab")).toBe("lab-1");
 
     const slider = host.querySelector<HTMLInputElement>("fieldset input[type=range]")!;
     slider.value = "40";
@@ -34,7 +34,7 @@ describe("scenarios multi-campaign lab", () => {
     newBtn.click();
     expect(select.options).toHaveLength(2);
     expect(select.value).toBe("lab-2");
-    expect(new URLSearchParams(location.search).get("campaign")).toBe("lab-2");
+    expect(new URLSearchParams(location.search).get("lab")).toBe("lab-2");
 
     const quorumBtn = [...host.querySelectorAll<HTMLButtonElement>(".scenario-choices button")].find((b) => b.textContent === "quorum")!;
     quorumBtn.click();
@@ -43,16 +43,44 @@ describe("scenarios multi-campaign lab", () => {
     newBtn.click();
     expect(select.options).toHaveLength(3);
     expect(select.value).toBe("lab-3");
-    expect(new URLSearchParams(location.search).get("campaign")).toBe("lab-3");
+    expect(new URLSearchParams(location.search).get("lab")).toBe("lab-3");
 
     select.value = "lab-1";
     select.dispatchEvent(new Event("change"));
-    expect(new URLSearchParams(location.search).get("campaign")).toBe("lab-1");
+    expect(new URLSearchParams(location.search).get("lab")).toBe("lab-1");
     expect(host.querySelector<HTMLInputElement>("fieldset input[type=range]")!.value).toBe("40");
     expect(host.querySelectorAll(".scenario-comparison .hash")[1]!.textContent).toBe(root1);
 
     select.value = "lab-2";
     select.dispatchEvent(new Event("change"));
     expect(host.textContent).toContain("Campaign 2: Try one approval");
+  });
+});
+
+describe("scenario lab navigation and counts", () => {
+  it("keeps the on-chain campaign in the URL and in the back link", () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    history.replaceState(null, "", "/?mode=scenarios&campaign=abc123#preset=late&step=0");
+
+    mountScenarios(host);
+
+    const params = new URLSearchParams(location.search);
+    expect(params.get("campaign")).toBe("abc123");
+    expect(params.get("lab")).toBe("lab-1");
+    const back = [...host.querySelectorAll<HTMLAnchorElement>("a")].find((a) => a.textContent === "Back to campaign")!;
+    expect(back.getAttribute("href")).toBe("./?campaign=abc123");
+  });
+
+  it("reports the same number of steps as the step-through counter", () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    history.replaceState(null, "", "/?mode=scenarios#preset=transfer&step=0");
+
+    mountScenarios(host);
+
+    const counter = host.querySelector("h3")!.textContent!;
+    const total = Number(/\d+ \/ (\d+)/.exec(counter)![1]);
+    expect(host.textContent).toContain(`${total} steps ·`);
   });
 });

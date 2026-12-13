@@ -31,4 +31,5 @@ devnet/logs/
 devnet/.yaci-devnet.log
 devnet/yaci-cli.history
 off-chain/leaves.json
+off-chain/leaves-*.json
 off-chain/campaign.json

@@ -43,6 +43,20 @@ export function actionButton(button: HTMLButtonElement): ActionButton {
   button.classList.add("action-btn");
   let current: ActionStage = "ready";
   let lastBlock: number | undefined;
+  // A disabled button loses keyboard focus. Remember that the person started
+  // this action here, and give focus back when the action ends.
+  let returnFocus = false;
+  button.addEventListener("click", () => (returnFocus = true));
+
+  function restoreFocus(): void {
+    setTimeout(() => {
+      const active = document.activeElement;
+      if (returnFocus && !button.disabled && button.isConnected && (active === null || active === document.body)) {
+        button.focus();
+      }
+      returnFocus = false;
+    }, 0);
+  }
 
   function isBusyStage(s: ActionStage): boolean {
     return s !== "ready" && s !== "done" && s !== "failed";
@@ -81,6 +95,7 @@ export function actionButton(button: HTMLButtonElement): ActionButton {
       button.replaceChildren(meter, status);
     }
     if (current === "waiting" && lastBlock !== undefined) tick(Date.now());
+    if (!busy && returnFocus) restoreFocus();
   }
 
   function reset(): void {

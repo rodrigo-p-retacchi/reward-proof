@@ -5,6 +5,7 @@ import { el } from "./dom.js";
 import { example, presets, stepsFor, type Preset } from "./scenario-presets.js";
 import { split, type Scenario } from "./scenario-engine.js";
 import { formatAda } from "./format.js";
+import { campaignHref } from "./nav.js";
 
 type LabCampaign = {
   id: string;
@@ -30,7 +31,7 @@ export function mountScenarios(app: HTMLElement) {
     share,
   ]);
   const page = el("main", { className: "page" }, [
-    el("a", { href: "./", textContent: "Back to campaign" }),
+    el("a", { href: campaignHref(location.search), textContent: "Back to campaign" }),
     el("h1", { textContent: "Scenario lab" }),
     campaignBar,
     choices,
@@ -73,7 +74,8 @@ export function mountScenarios(app: HTMLElement) {
     const current = activeCampaign();
     const params = new URLSearchParams(location.search);
     params.set("mode", "scenarios");
-    params.set("campaign", current.id);
+    // `campaign` belongs to the on-chain campaign page; the lab uses its own key.
+    params.set("lab", current.id);
     history.replaceState(null, "", `${location.pathname}?${params.toString()}${scenarioHash(current.preset, current.model, current.step)}`);
   }
 
@@ -130,7 +132,7 @@ export function mountScenarios(app: HTMLElement) {
       syncUrl();
     });
     output.prepend(playback.panel);
-    output.append(el("p", { textContent: `${steps.length - 1} steps · ${steps.filter((s) => !s.passed).length} rejected` }));
+    output.append(el("p", { textContent: `${steps.length} steps · ${steps.filter((s) => !s.passed).length} rejected` }));
     syncUrl();
   }
 

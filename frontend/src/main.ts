@@ -1,5 +1,6 @@
 import type { CampaignClient, TxStage } from "./client.js";
 import { mountDashboard } from "./dashboard.js";
+import { labHref } from "./nav.js";
 
 function createLazyClient(): CampaignClient {
   let instance: Promise<CampaignClient> | null = null;
@@ -63,7 +64,9 @@ if (new URLSearchParams(location.search).get("mode") === "scenarios") {
 } else {
   mountDashboard(app, { client: createLazyClient(), now: Date.now });
   const link = document.createElement("a");
-  link.href = "?mode=scenarios";
+  link.href = labHref(location.search);
+  // The campaign page rewrites ?campaign= after load, so read it on click.
+  link.addEventListener("click", () => (link.href = labHref(location.search)));
   link.textContent = "Scenario lab";
   app.querySelector(".topbar")?.insertBefore(link, app.querySelector("#connect-button"));
 }

@@ -37,6 +37,25 @@ afterEach(() => {
 });
 
 describe("actionButton", () => {
+  it("gives keyboard focus back to the button when the action ends", async () => {
+    const btn = el("button", { className: "btn", textContent: "Claim reward" });
+    document.body.append(btn);
+    const control = actionButton(btn);
+    btn.focus();
+    btn.click();
+    control.set("signing");
+    // Browsers drop focus from a disabled button; simulate focus landing on the page.
+    const other = document.createElement("input");
+    document.body.append(other);
+    other.focus();
+    other.remove();
+    expect(document.activeElement).not.toBe(btn);
+    control.set("failed");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(document.activeElement).toBe(btn);
+    btn.remove();
+  });
+
   it("exposes accessible live status, tracks real stages, and recovers on failure", () => {
     const btn = el("button", { className: "btn", textContent: "Claim reward" });
     const control = actionButton(btn);

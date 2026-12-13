@@ -5,6 +5,7 @@ import { mountDashboard } from "./dashboard.js";
 import { createDeployReviewDialog, isLabTestKey, validateDeployParties } from "./deploy-review.js";
 import type { PreprodDeployment } from "./deployment.js";
 import { addressOf } from "./overview.js";
+import { paymentKeyHash } from "./wallet.js";
 import { buildDeployCommand } from "./pending-deploy.js";
 import { example } from "./scenario-presets.js";
 import { buildWorld, settle, SHAPES, TIMES } from "./testkit.js";
@@ -291,7 +292,9 @@ describe("deploy review dialog", () => {
     expect(submitted).not.toBeNull();
     expect(submitted!.operatorMode).toBe("quorum");
     expect(submitted!.quorum).toEqual({ signers: [S1, S2, S3], threshold: 2 });
-    expect(dialog.textContent).toContain("Waiting for confirmation…");
+    expect(dialog.textContent).toContain("Campaign created on preprod.");
+    for (const field of dialog.querySelectorAll<HTMLInputElement>("input")) expect(field.disabled).toBe(true);
+    expect(dialog.querySelector<HTMLButtonElement>(".action-btn")!.disabled).toBe(true);
     expect(dialog.querySelector(".deploy-cmd")!.textContent).toContain("just deploy-campaign 2");
     expect([...dialog.querySelectorAll("button")].some((b) => b.textContent === "Copy command")).toBe(true);
     expect(dialog.textContent).not.toContain("Download JSON");
@@ -313,7 +316,8 @@ describe("deploy review dialog", () => {
 
     modeSelect.value = "key";
     modeSelect.dispatchEvent(new Event("change"));
-    expect(opInput.value).toBe(S1);
+    // The connected wallet becomes the operator; no other key is filled in for the user.
+    expect(opInput.value).toBe(paymentKeyHash(REAL_WALLET_ADDR));
     expect(signBtn.disabled).toBe(false);
 
     opInput.value = "not-hex";

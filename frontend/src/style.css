@@ -949,3 +949,9 @@ body {
 .signer-chip.signed::before { content: "● "; }
 
 .waiting-line { height: 1.2rem; width: 9rem; border-radius: .25rem; }
+
+.scenario-choices,.scenario-comparison { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr)); gap:var(--s3); }
+.scenario-comparison progress,fieldset input[type=range] { display:block; width:100%; }
+fieldset { min-width:0; margin-block:1rem; border:1px solid currentColor; }
+fieldset label { display:inline-grid; margin:.4rem; }
+fieldset [hidden] { display:none; }

@@ -67,3 +67,9 @@ describe("refused transactions", () => {
     expect(text).toContain("No reason came back from the network.");
   });
 });
+
+describe("offline", () => {
+  it.each(["Failed to fetch", "NetworkError when attempting to fetch resource.", "Load failed"])("explains %s in plain words", (message) => {
+    expect(readableError(new TypeError(message))).toBe("Could not reach the network, so nothing was sent. Check your connection and try again.");
+  });
+});

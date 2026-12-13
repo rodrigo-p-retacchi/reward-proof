@@ -64,7 +64,14 @@ function ledgerMessage(text: string): string | null {
 export function readableError(error: unknown): string {
   const text = rawError(error);
   if (text === null) return "Something went wrong. Try again.";
-  return ledgerMessage(text) ?? providerMessage(text) ?? text;
+  return ledgerMessage(text) ?? providerMessage(text) ?? offlineMessage(text) ?? text;
+}
+
+/** What the browser says when a request never reached the server, in each engine's words. */
+function offlineMessage(text: string): string | null {
+  return /^(Failed to fetch|NetworkError when attempting to fetch resource\.?|Load failed|The network connection was lost\.?)$/i.test(text.trim())
+    ? "Could not reach the network, so nothing was sent. Check your connection and try again."
+    : null;
 }
 
 function rawError(error: unknown): string | null {

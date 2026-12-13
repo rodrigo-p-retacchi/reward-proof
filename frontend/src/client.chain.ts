@@ -46,6 +46,25 @@ const NETWORK = "preprod";
 const PREPROD_NETWORK_ID = 0;
 const TX_TTL_MS = 600_000;
 export const WALLET_ENABLE_TIMEOUT_MS = 20_000;
+/** How long a wallet may take to answer a read (coins, addresses). Signing waits for the user, so it has no limit. */
+export const WALLET_READ_TIMEOUT_MS = 30_000;
+const UNTIMED_WALLET_CALLS = new Set(["signTx", "signTxs", "signData", "submitTx"]);
+
+/** Wraps a wallet so a read that never answers fails with a clear message instead of hanging the page. */
+export function answering<W extends object>(wallet: W, name: string, ms = WALLET_READ_TIMEOUT_MS): W {
+  return new Proxy(wallet, {
+    get(target, key) {
+      const value = Reflect.get(target, key);
+      if (typeof value !== "function" || typeof key !== "string" || UNTIMED_WALLET_CALLS.has(key)) return value;
+      return (...args: unknown[]) => {
+        const result = value.apply(target, args);
+        return result instanceof Promise
+          ? withTimeout(result, ms, `${name} did not answer. Open ${name}, unlock it, check it is on preprod, and try again.`)
+          : result;
+      };
+    },
+  });
+}
 
 function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -69,6 +88,7 @@ export type ChainClientOptions = {
   loadDeployment?: () => Promise<PreprodDeployment>;
   enableWallet?: (walletId: string) => Promise<BrowserWallet>;
   enableTimeoutMs?: number;
+  walletReadTimeoutMs?: number;
 };
 
 type Identity = { pkh: string; skh: string };
@@ -211,6 +231,7 @@ export class ChainCampaignClient implements CampaignClient {
   private readonly load: () => Promise<PreprodDeployment>;
   private readonly enableWallet: (walletId: string) => Promise<BrowserWallet>;
   private readonly enableTimeoutMs: number;
+  private readonly walletReadTimeoutMs: number;
   private session: Session | null = null;
   private selectedCampaignId: string | null = null;
   private readonly attributions = new Map<string, Promise<ResolvedAttribution>>();
@@ -227,14 +248,15 @@ export class ChainCampaignClient implements CampaignClient {
     this.load = options.loadDeployment ?? (() => loadDeployment());
     this.enableWallet = options.enableWallet ?? (async (id) => (await import("./enable-wallet.js")).enableWallet(id));
     this.enableTimeoutMs = options.enableTimeoutMs ?? WALLET_ENABLE_TIMEOUT_MS;
+    this.walletReadTimeoutMs = options.walletReadTimeoutMs ?? WALLET_READ_TIMEOUT_MS;
   }
 
   async connect(walletId: string): Promise<string> {
     const name = walletDisplayName(walletId);
-    const wallet = await withTimeout(
-      this.enableWallet(walletId),
-      this.enableTimeoutMs,
-      `${name} did not respond. Open ${name}, unlock it and try again.`,
+    const wallet = answering(
+      await withTimeout(this.enableWallet(walletId), this.enableTimeoutMs, `${name} did not respond. Open ${name}, unlock it and try again.`),
+      name,
+      this.walletReadTimeoutMs,
     );
     if ((await wallet.getNetworkId()) !== PREPROD_NETWORK_ID) {
       throw new Error("The wallet is not on a test network. Switch it to preprod and connect again.");
@@ -597,7 +619,7 @@ export class ChainCampaignClient implements CampaignClient {
     }
     this.onStage?.("reading");
     this.onProgress?.("Reading chain time and Settings UTxO…");
-    const now = await chainTime(this.provider);
+    const now = await withTimeout(chainTime(this.provider), 20_000, "The network did not answer. Check your connection and try again.");
     const operator: CampaignDatum["operator"] =
       input.operatorMode === "quorum"
         ? quorumScript(input.quorum!, NETWORK).credential

@@ -53,13 +53,25 @@ function ledgerMessage(text: string): string | null {
   const reason = reasonAt >= 0 ? text.slice(reasonAt + "Ledger reason:".length).trim() : "";
   const plain = LEDGER_REASONS.find(([pattern]) => pattern.test(text))?.[1];
   const head = `The network refused the transaction, so nothing was spent.${plain ? ` ${plain}` : ""}`;
-  return reason ? `${head} Network reason: ${reason}` : `${head} No reason came back from the network.`;
+  // A known reason already says what to do; the raw ledger reply would only bury it.
+  if (plain) return head;
+  if (!reason) return `${head} No reason came back from the network.`;
+  const names = reason.match(/[A-Z][A-Za-z]+(?:Failure|Error|Mismatch|Missing[A-Za-z]*|Insufficient[A-Za-z]*)/g) ?? [];
+  const short = names.length > 0 ? [...new Set(names)].slice(0, 3).join(", ") : reason.slice(0, 160);
+  return `${head} Network reason: ${short}`;
 }
 
 export function readableError(error: unknown): string {
   const text = rawError(error);
   if (text === null) return "Something went wrong. Try again.";
-  return ledgerMessage(text) ?? providerMessage(text) ?? text;
+  return ledgerMessage(text) ?? providerMessage(text) ?? offlineMessage(text) ?? text;
+}
+
+/** What the browser says when a request never reached the server, in each engine's words. */
+function offlineMessage(text: string): string | null {
+  return /^(Failed to fetch|NetworkError when attempting to fetch resource\.?|Load failed|The network connection was lost\.?)$/i.test(text.trim())
+    ? "Could not reach the network, so nothing was sent. Check your connection and try again."
+    : null;
 }
 
 function rawError(error: unknown): string | null {

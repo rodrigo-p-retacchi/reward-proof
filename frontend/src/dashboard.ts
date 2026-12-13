@@ -323,7 +323,15 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
         showLoading(target, "Preparing the transaction…");
         client.onProgress = (message) => showLoading(target, message);
         try {
-          showTx(target, label, await send());
+          const hash = await send();
+          if (name === "claim" && client.confirmClaim) {
+            showTx(target, "Submitted.", hash);
+            target.className = "result loading";
+            const confirmation = el("div", { ariaLive: "polite", textContent: "Waiting for block" });
+            target.append(confirmation);
+            await client.confirmClaim(hash, n => { confirmation.textContent = n ? `Confirming (${n}/3)` : "Waiting for block"; });
+          }
+          showTx(target, label, hash);
         } finally {
           client.onProgress = undefined;
         }

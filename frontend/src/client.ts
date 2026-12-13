@@ -108,6 +108,7 @@ export interface CampaignClient {
   verifyClaim(txHash: string): Promise<ClaimEvidence>;
   getMyReward(): Promise<Reward>;
   verifyRoot(): Promise<RootCheck>;
+  confirmClaim?(hash: string, update: (n: number, blockTime?: number) => void): Promise<void>;
   claim(): Promise<string>;
   veto(): Promise<string>;
   refund(): Promise<string>;

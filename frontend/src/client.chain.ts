@@ -17,6 +17,7 @@ import {
   submitOnce,
 } from "reward-proof-off-chain";
 import type { ActivityRow, BreakdownRow, Campaign, CampaignClient, ClaimEvidence, Operator, Overview, Reward, RootCheck } from "./client.js";
+import { waitForClaim } from "./confirmation.js";
 import { checkClaim, type ChainBlock, type ChainTx } from "./claim-check.js";
 import { addressOf, describeStep, rewardRows } from "./overview.js";
 import { loadDeployment, selectCampaignEntry, type AttributionManifest, type PreprodDeployment, type QuorumInfo } from "./deployment.js";
@@ -357,6 +358,20 @@ export class ChainCampaignClient implements CampaignClient {
       receiptPolicy: contract.scripts.receiptPolicyId,
       rows: rewardRows(attributedLeaves(attribution), datum, PREPROD_NETWORK_ID),
     });
+  }
+
+  async confirmClaim(hash: string, update: (n: number, blockTime?: number) => void): Promise<void> {
+    await waitForClaim(async () => {
+      let evidence: ClaimEvidence;
+      try {
+        evidence = await this.verifyClaim(hash);
+      } catch (error) {
+        if (/404|not found/i.test(String(error))) return null;
+        throw error;
+      }
+      if (!evidence.checks.every(check => check.passed || check.optional)) throw new Error("The submitted claim failed verification.");
+      return { confirmations: evidence.confirmations, claimed: true, blockTime: evidence.time };
+    }, update);
   }
 
   async claim(): Promise<string> {

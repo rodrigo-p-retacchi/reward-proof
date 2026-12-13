@@ -39,6 +39,7 @@ function createLazyClient(): CampaignClient {
     verifyClaim: (txHash) => ready().then((c) => c.verifyClaim(txHash)),
     getMyReward: () => ready().then((c) => c.getMyReward()),
     verifyRoot: () => ready().then((c) => c.verifyRoot()),
+    confirmClaim: (hash, update) => ready().then(c => c.confirmClaim!(hash, update)),
     claim: () => ready().then((c) => c.claim()),
     veto: () => ready().then((c) => c.veto()),
     refund: () => ready().then((c) => c.refund()),

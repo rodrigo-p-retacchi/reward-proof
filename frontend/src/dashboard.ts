@@ -728,7 +728,9 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
         el("p", {textContent: overview.attribution.includeTransfers === false ? "Mint and burn transactions only" : "Includes outgoing transfers"}));
       if (overview.campaignUnit) details.append(link("Campaign NFT", `https://preprod.cardanoscan.io/token/${overview.campaignUnit}`));
       for (const hash of overview.attribution.eventHashes ?? []) details.append(link(shorten(hash), explorerTxUrl(hash)), " ");
-      computedBody.append(details);
+      const compare = el("button", {className:"btn secondary small", textContent:"Check this split against the root", disabled: !overview.campaign.root});
+      compare.onclick = () => verifyHero.click();
+      computedBody.append(details, compare);
     }
     const quorumSigners = overview.operator.quorumSigners ?? [];
     const signerTag = (hash: string) => {

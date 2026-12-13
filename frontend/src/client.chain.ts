@@ -631,8 +631,28 @@ export class ChainCampaignClient implements CampaignClient {
       input.operatorMode === "quorum"
         ? quorumScript(input.quorum!, NETWORK).credential
         : { kind: "key", hash: input.operatorKey!.trim().toLowerCase() };
+    // Each holder is paid from one shard, so each shard must hold its holders' rewards, not an
+    // even slice of the budget. Compute the split now from the LP history, exactly as the
+    // publish step will (same budget, LP token and window), and fund the shards from it.
+    this.onProgress?.("Computing every holder's share from the LP history…");
+    const tip = (await this.provider.get("blocks/latest")) as { slot: number };
+    const leaves = attributedLeaves(
+      await resolveAttribution(
+        {
+          ...session.deployment.attribution,
+          budget: input.budget,
+          fromSlot: 0,
+          toSlot: tip.slot,
+          attributionVersion: input.attributionVersion,
+          minRewardPerLeaf: input.minRewardPerLeaf,
+        },
+        this.reads as BlockfrostProvider,
+      ),
+    );
+    if (leaves.length === 0) throw new Error("Nobody held the LP token yet, so there is no one to reward.");
     const { built, campaignId } = await session.sharded.create({
       budget: input.budget,
+      leaves,
       shardCount: DEFAULT_SHARD_COUNT,
       disputeWindow: input.disputeSec * 1000,
       minClaimWindow: 3_600_000,

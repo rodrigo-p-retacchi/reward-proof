@@ -944,3 +944,6 @@ body {
 @media (prefers-reduced-motion: no-preference) {
   .bar > span { transition: width 260ms ease-out; }
 }
+
+.signer-chip::before { content: "○ "; }
+.signer-chip.signed::before { content: "● "; }

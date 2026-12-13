@@ -148,6 +148,7 @@ describe("wallet restore and connect resilience", () => {
     await settle();
 
     const items = [...world.host.querySelectorAll(".activity li")];
+    expect(world.host.textContent).toContain("2 of 3 needed");
     expect(items).toHaveLength(2);
     const links = items.map((li) => li.querySelector<HTMLAnchorElement>("a.hash")!);
     expect(links.map((a) => a.href)).toEqual([

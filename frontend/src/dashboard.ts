@@ -851,7 +851,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
       operatorSigners.replaceChildren();
     } else if (operator.threshold !== null && operator.signers !== null) {
       operatorValue.textContent = `${operator.threshold} of ${operator.signers} quorum`;
-      operatorNote.textContent = `Any ${operator.threshold} of ${operator.signers} signers must approve each root. Script ${shorten(operator.hash, 8, 6)}`;
+      operatorNote.textContent = `${operator.threshold} of ${operator.signers} needed · ${operator.hash}`;
       const approved = new Set(operator.approvedBy ?? []);
       operatorSigners.replaceChildren(
         ...(operator.quorumSigners ?? []).map((hash, i) => {
@@ -864,6 +864,8 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
           });
         }),
       );
+      if (operator.publishTx) operatorSigners.append(link("Publish transaction", explorerTxUrl(operator.publishTx)));
+      if (!operator.approvedBy && campaign.root) operatorSigners.append("Signers not available");
     } else {
       operatorValue.textContent = "Script quorum";
       operatorNote.textContent = `Script ${shorten(operator.hash, 8, 6)}`;

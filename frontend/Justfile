@@ -12,3 +12,8 @@ dev: _install
 
 clean:
     @rm -rf node_modules dist
+
+# Browser end-to-end tests against a simulated chain: no wallet, no network.
+e2e: _install
+    @npx playwright install chromium >/dev/null
+    @npx playwright test

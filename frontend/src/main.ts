@@ -81,8 +81,19 @@ if (!opensApp(location.search)) {
     mountScenarios(app, { client: createLazyClient() });
     app.querySelector(".lab-top")?.prepend(overviewLink());
   });
+} else if (import.meta.env.VITE_MOCK_CHAIN === "1") {
+  // Local end-to-end runs only: a simulated chain, so tests never reach Blockfrost or a wallet.
+  void import("./e2e-world.js").then(({ e2eClient }) => {
+    const { client, now } = e2eClient(location.search);
+    mountDashboard(app, { client, now });
+    addAppLinks();
+  });
 } else {
   mountDashboard(app, { client: createLazyClient(), now: Date.now });
+  addAppLinks();
+}
+
+function addAppLinks(): void {
   const link = document.createElement("a");
   link.href = labHref(location.search);
   // The campaign page rewrites ?campaign= after load, so read it on click.

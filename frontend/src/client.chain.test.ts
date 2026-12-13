@@ -186,6 +186,15 @@ describe("resolveAttribution", () => {
   });
 });
 
+it.each([1, 2] as const)("reproduces the off-chain v%i root with a late mint", version => {
+  const events = [...manifest.events, {...manifest.events[0]!, slot:199, mints:[{...bob,qty:50n}]}];
+  const leaves = attribute(events, { budget:manifest.budget, fromSlot:100, toSlot:200, version });
+  const expected = treeFor(leaves).root;
+  const computed = recomputeRoot({...manifest, events, attributionVersion:version}, proposed(expected, leaves.reduce((n,l)=>n+l.amount,0n)));
+  expect(computed.recomputed).toBe(expected);
+  expect(computed.matches).toBe(true);
+});
+
 describe("operatorView", () => {
   const signers = ["aa".repeat(28), "bb".repeat(28), "cc".repeat(28)];
 

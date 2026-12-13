@@ -245,6 +245,14 @@ To rebuild the Aiken parity cases, run `npx tsx scripts/gen-merkle-parity.ts` fr
 
 `just e2e` opens the app in Chromium against a simulated chain and walks it like a user: claiming (including a double click), a wallet outside the split, the dispute window, refunds after the deadline, every Scenario lab example, bad inputs, the lab intro, back and forward between pages, phone width and an axe accessibility check. It needs no wallet and makes no network calls; a test fails if the page tries to reach Blockfrost. On a failure, the trace, screenshot and video are in `frontend/e2e-results/`.
 
+`frontend/e2e/preprod/` drives the same app against preprod in a visible Chromium, with real transactions. It needs the dev server (`just frontend`) and signs with the CLI wallet from `off-chain/.env` (loaded by the off-chain env loader, never printed), so it costs test ADA and is never run in CI. Run a script from `frontend/` with `npx vite-node --config e2e/preprod/vite.node.config.ts e2e/preprod/<script>.ts`:
+
+- `web-ui.ts`: creates a campaign from the lab, publishes the split, waits for the dispute window and claims.
+- `web-dispute.ts`: same start, then a holder disputes the split, claims pause, and the operator rejects the dispute.
+- `claim-only.ts`, `check-state.ts`, `refund.ts`: claim, read the claimed state (also as a wallet outside the split with `STRANGER=1`), or refund after the deadline, on an existing campaign given as `CAMPAIGN=<id>`.
+
+Screenshots go to `frontend/e2e-results/preprod/`.
+
 ## Design notes
 
 - The Merkle root is the only thing the operator publishes. Anyone can recompute it from the attribution data, so the sponsor can check it before it becomes final.

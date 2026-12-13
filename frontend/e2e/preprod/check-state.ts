@@ -10,9 +10,9 @@ import { chromium, type Page } from "@playwright/test";
 import { createWalletFromEnv, createWalletFromWords, loadEnv } from "reward-proof-off-chain/node";
 import { MeshWallet } from "@meshsdk/core";
 
-const OFFCHAIN = new URL("../../../../reward-proof-audit/off-chain/", import.meta.url).pathname;
+const OFFCHAIN = process.env.OFFCHAIN_DIR ?? new URL("../../../off-chain/", import.meta.url).pathname;
 const SITE = process.env.SITE ?? "http://localhost:5179";
-const SHOTS = "/private/tmp/claude-501/s/953631269866/scratchpad/web-ui";
+const SHOTS = "e2e-results/preprod";
 const log = (m: string) => console.log(`${new Date().toISOString().slice(11, 19)}  ${m}`);
 const results: string[] = [];
 const check = (name: string, ok: boolean, detail = "") => {

@@ -171,6 +171,19 @@ describe("resolveAttribution", () => {
     expect(calls[1]).toContain(`assets/${manifest.lpUnit}/transactions`);
   });
 
+  it("includes pre-window balances when verifying a v2 deployment", async () => {
+    const { events: _, ...bare } = manifest;
+    const fetcher = { get: async (path: string) => {
+      if (path.includes("/history")) return [];
+      if (path.includes("/transactions")) return [{tx_hash:"early"}];
+      if (path === "txs/early") return {slot:1};
+      return { inputs:[], outputs:[] };
+    }};
+    const result = await resolveAttribution({...bare,attributionVersion:2}, fetcher as never);
+    expect(result.attributionVersion).toBe(2);
+    expect(result.events).toEqual([]);
+  });
+
   it("skips transfer transactions when includeTransfers is false", async () => {
     const { events: _events, ...bare } = manifest;
     const calls: string[] = [];

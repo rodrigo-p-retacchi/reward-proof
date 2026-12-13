@@ -82,7 +82,7 @@ export async function resolveAttribution(
   fetcher: Parameters<typeof fetchLpEvents>[0],
 ): Promise<ResolvedAttribution> {
   if (manifest.events !== undefined) return { ...manifest, events: manifest.events };
-  const version = manifest.attributionVersion ?? 1;
+  const { version } = attributionOptions(manifest);
   return {
     ...manifest,
     events: await fetchLpEvents(fetcher, manifest.lpUnit, {

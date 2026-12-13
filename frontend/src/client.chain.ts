@@ -16,7 +16,7 @@ import {
   quorumScript,
   submitOnce,
 } from "reward-proof-off-chain";
-import type { ActivityRow, BreakdownRow, Campaign, CampaignClient, ClaimEvidence, Operator, Overview, Reward, RootCheck } from "./client.js";
+import type { ActivityRow, BreakdownRow, Campaign, CampaignClient, ClaimEvidence, Operator, Overview, Reward, RootCheck, TxStage } from "./client.js";
 import { waitForClaim } from "./confirmation.js";
 import { checkClaim, type ChainBlock, type ChainTx } from "./claim-check.js";
 import { addressOf, describeStep, rewardRows } from "./overview.js";
@@ -55,7 +55,7 @@ export type ChainClientOptions = {
 
 type Identity = { pkh: string; skh: string };
 
-type Session = { deployment: PreprodDeployment; contract: CampaignContract; identity: Identity };
+type Session = { wallet: BrowserWallet; deployment: PreprodDeployment; contract: CampaignContract; identity: Identity };
 
 type ActivityStep = { next: CampaignDatum | null };
 
@@ -224,11 +224,12 @@ export class ChainCampaignClient implements CampaignClient {
       settings: settingsRefFor(deployment.settings, PREPROD_NETWORK_ID),
       ttlMs: TX_TTL_MS,
     });
-    this.session = { deployment, contract, identity: { pkh: pubKeyHash, skh: stakeCredentialHash || NO_STAKE } };
+    this.session = { wallet, deployment, contract, identity: { pkh: pubKeyHash, skh: stakeCredentialHash || NO_STAKE } };
     return address;
   }
 
   onProgress?: (message: string) => void;
+  onStage?: (stage: TxStage, detail?: string) => void;
 
   disconnect(): void {
     this.session = null;
@@ -384,21 +385,79 @@ export class ChainCampaignClient implements CampaignClient {
     });
   }
 
+  async publishRoot(walletIds: string[]): Promise<string> {
+    this.onStage?.("reading");
+    this.onProgress?.("Reading campaign state and LP history…");
+    const { contract, identity, deployment, datum, utxo, wallet } = await this.current();
+    if (datum.phase.kind === "proposed") throw new Error("A root is already published.");
+    const leaves = attributedLeaves(await this.resolved(deployment));
+    if (!leaves.length) throw new Error("There are no eligible leaves to publish.");
+    const witnesses = [wallet];
+    let approval;
+    if (datum.operator.kind === "script") {
+      const terms = deployment.quorum;
+      const verified = operatorView(datum.operator, terms).quorumSigners;
+      if (!terms || !verified) throw new Error("Deployment quorum does not match the campaign operator.");
+      const allowedSigners = new Set(verified.map((s) => s.toLowerCase()));
+      if (!allowedSigners.has(identity.pkh.toLowerCase())) {
+        throw new Error("Connect a wallet that belongs to the campaign quorum.");
+      }
+      const keys = [identity.pkh];
+      for (const id of new Set(walletIds)) {
+        const signer = await withTimeout(this.enableWallet(id), this.enableTimeoutMs, `${walletDisplayName(id)} did not respond.`);
+        if ((await signer.getNetworkId()) !== PREPROD_NETWORK_ID) throw new Error("A cosigner is on the wrong network.");
+        const key = deserializeAddress(await signer.getChangeAddress()).pubKeyHash;
+        if (!key || !allowedSigners.has(key.toLowerCase())) throw new Error(`${walletDisplayName(id)} is not in the campaign quorum.`);
+        if (!keys.includes(key)) {
+          keys.push(key);
+          witnesses.push(signer);
+        }
+      }
+      if (keys.length < terms.threshold) {
+        throw new Error(`Select at least ${terms.threshold - 1} cosigner wallet${terms.threshold - 1 === 1 ? "" : "s"} (${keys.length}/${terms.threshold} signers ready).`);
+      }
+      approval = { quorum: quorumScript(terms, NETWORK), approvers: keys };
+    } else if (identity.pkh !== datum.operator.hash) {
+      throw new Error("Connect the campaign's operator wallet.");
+    }
+    const { built } = await contract.publishRoot(
+      utxo,
+      { root: treeFor(leaves).root, totalLeaves: leaves.length, totalAmount: leaves.reduce((n, l) => n + l.amount, 0n) },
+      approval,
+    );
+    return this.submit(built, witnesses);
+  }
+
+  async confirmPublish(hash:string, update:(n:number, blockTime?:number)=>void) {
+    await this.waitForTransaction(hash,update,false);
+  }
+
   async confirmClaim(hash: string, update: (n: number, blockTime?: number) => void): Promise<void> {
+    await this.waitForTransaction(hash,update,true);
+  }
+
+  private async waitForTransaction(hash:string,update:(n:number, blockTime?:number)=>void,claim:boolean) {
     await waitForClaim(async () => {
-      let evidence: ClaimEvidence;
+      const tip = await this.provider.get("blocks/latest");
+      let info: {block_height:number | null};
       try {
-        evidence = await this.verifyClaim(hash);
+        info = await this.provider.get(`txs/${hash}`);
       } catch (error) {
-        if (/404|not found/i.test(String(error))) return null;
+        if (/404|not found/i.test(String(error))) return {confirmations:0,claimed:false,blockTime:tip.time*1000};
         throw error;
       }
-      if (!evidence.checks.every(check => check.passed || check.optional)) throw new Error("The submitted claim failed verification.");
-      return { confirmations: evidence.confirmations, claimed: true, blockTime: evidence.time };
+      const confirmations=info.block_height ? Math.max(0,tip.height-info.block_height+1) : 0;
+      if (claim && confirmations >= 3) {
+        const evidence = await this.verifyClaim(hash);
+        if (!evidence.checks.every(check => check.passed || check.optional)) throw new Error("The submitted claim failed verification.");
+        return {confirmations:evidence.confirmations,claimed:true,blockTime:tip.time*1000};
+      }
+      return { confirmations, claimed: !claim, blockTime: tip.time*1000 };
     }, update);
   }
 
   async claim(): Promise<string> {
+    this.onStage?.("reading");
     this.onProgress?.("Preparing the claim and its proof…");
     const { deployment, contract, identity, utxo, datum } = await this.current();
     if (datum.phase.kind !== "proposed") throw new Error("No root has been published for this campaign.");
@@ -413,12 +472,14 @@ export class ChainCampaignClient implements CampaignClient {
   }
 
   async veto(): Promise<string> {
+    this.onStage?.("reading");
     this.onProgress?.("Preparing the veto…");
     const { contract, utxo } = await this.current();
     return this.submit(await contract.veto(utxo));
   }
 
   async refund(): Promise<string> {
+    this.onStage?.("reading");
     this.onProgress?.("Preparing the refund…");
     const { contract, utxo } = await this.current();
     return this.submit(await contract.refund(utxo));
@@ -572,9 +633,11 @@ export class ChainCampaignClient implements CampaignClient {
     return { ...session, ...found };
   }
 
-  private async submit(built: BuiltTx): Promise<string> {
+  private async submit(built: BuiltTx, signers?: BrowserWallet[]): Promise<string> {
+    this.onStage?.("signing");
     this.onProgress?.("Waiting for your wallet to approve the transaction…");
-    await built.sign();
+    await built.sign(signers ? { signers, partial: false } : undefined);
+    this.onStage?.("submitting");
     this.onProgress?.("Submitting the transaction to the network…");
     return submitOnce(built, this.provider);
   }

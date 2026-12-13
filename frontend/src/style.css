@@ -635,6 +635,7 @@ footer {
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
+    animation: none !important;
   }
 }
 
@@ -955,3 +956,79 @@ body {
 fieldset { min-width:0; margin-block:1rem; border:1px solid currentColor; }
 fieldset label { display:inline-grid; margin:.4rem; }
 fieldset [hidden] { display:none; }
+
+.action-btn {
+  position: relative;
+  overflow: hidden;
+}
+
+.action-btn .action-label {
+  position: relative;
+  z-index: 1;
+}
+
+.action-btn .action-meter {
+  position: absolute;
+  inset: 0;
+  width: calc(var(--progress, 0) * 100%);
+  background: rgba(255, 255, 255, 0.16);
+  pointer-events: none;
+  transition: width 220ms ease-out;
+}
+
+.action-btn[data-stage="reading"] .action-meter,
+.action-btn[data-stage="signing"] .action-meter,
+.action-btn[data-stage="submitting"] .action-meter {
+  width: 35%;
+  animation: action-sweep 1.4s ease-in-out infinite;
+}
+
+.action-btn[data-stage="done"] {
+  border-color: var(--success);
+}
+
+.action-btn[data-stage="done"] .action-meter {
+  background: rgba(52, 211, 153, 0.2);
+}
+
+.action-btn[data-stage="failed"] {
+  border-color: var(--danger);
+}
+
+@keyframes action-sweep {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(310%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .action-btn .action-meter {
+    transition: none !important;
+    animation: none !important;
+  }
+  .action-btn[data-stage="reading"] .action-meter,
+  .action-btn[data-stage="signing"] .action-meter,
+  .action-btn[data-stage="submitting"] .action-meter {
+    width: 100%;
+    transform: none;
+    opacity: 0.12;
+  }
+}
+
+.cosigner-wrap {
+  margin-bottom: var(--s3);
+}
+
+.cosigner-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s4);
+  margin-top: var(--s2);
+}
+
+.cosigner-option {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  font-size: 14px;
+  cursor: pointer;
+}

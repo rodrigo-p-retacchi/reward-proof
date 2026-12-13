@@ -1,9 +1,10 @@
-import type { CampaignClient } from "./client.js";
+import type { CampaignClient, TxStage } from "./client.js";
 import { mountDashboard } from "./dashboard.js";
 
 function createLazyClient(): CampaignClient {
   let instance: Promise<CampaignClient> | null = null;
   let progress: ((message: string) => void) | undefined;
+  let stage: ((next: TxStage, detail?: string) => void) | undefined;
   let selected: string | null = null;
 
   const ready = (): Promise<CampaignClient> => {
@@ -12,6 +13,7 @@ function createLazyClient(): CampaignClient {
       .then(({ ChainCampaignClient }) => {
         const client = new ChainCampaignClient();
         if (progress) client.onProgress = progress;
+        if (stage) client.onStage = stage;
         if (selected) client.selectCampaign(selected);
         return client;
       });
@@ -26,6 +28,13 @@ function createLazyClient(): CampaignClient {
       progress = fn;
       if (instance) void instance.then((client) => (client.onProgress = fn));
     },
+    get onStage() {
+      return stage;
+    },
+    set onStage(fn) {
+      stage = fn;
+      if (instance) void instance.then((client) => (client.onStage = fn));
+    },
     connect: (walletId) => ready().then((c) => c.connect(walletId)),
     disconnect: () => {
       if (instance) void instance.then((c) => c.disconnect());
@@ -39,6 +48,8 @@ function createLazyClient(): CampaignClient {
     verifyClaim: (txHash) => ready().then((c) => c.verifyClaim(txHash)),
     getMyReward: () => ready().then((c) => c.getMyReward()),
     verifyRoot: () => ready().then((c) => c.verifyRoot()),
+    publishRoot: ids => ready().then(c => c.publishRoot!(ids)),
+    confirmPublish: (hash, update) => ready().then(c => c.confirmPublish!(hash, update)),
     confirmClaim: (hash, update) => ready().then(c => c.confirmClaim!(hash, update)),
     claim: () => ready().then((c) => c.claim()),
     veto: () => ready().then((c) => c.veto()),

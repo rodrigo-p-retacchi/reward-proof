@@ -1,7 +1,8 @@
+import { actionButton, type ActionButton } from "./action-button.js";
 import { explorerAddressUrl, explorerTxUrl, type CampaignClient, type Overview } from "./client.js";
 import { downloadText, evidenceJson, makeEvidence } from "./evidence.js";
 import { formatAda, formatBigInt, formatCountdown, formatDateTime, formatShare, readableError, shareWidth, shorten } from "./format.js";
-import { canClaim, canRefund, canVeto, isSponsor, statusOf, STEPS, type Availability } from "./rules.js";
+import { canClaim, canPublish, canRefund, canVeto, isOperator, isSponsor, statusOf, STEPS, type Availability } from "./rules.js";
 import { el } from "./dom.js";
 import { findWallet, forgetWallet, recalledWallet, rememberWallet } from "./session.js";
 import { addressKeys, isWalletEnabled, listWallets, paymentKeyHash, walletIcon } from "./wallet.js";
@@ -17,14 +18,15 @@ export type Dashboard = { refresh: () => void; stop: () => void };
 export function mountDashboard(app: HTMLElement, options: DashboardOptions): Dashboard {
   const { client, now: clock } = options;
 
-  type ActionName = "connect" | "verify" | "claim" | "veto" | "refund";
+  type ActionName = "connect" | "verify" | "check-claim" | "claim" | "publish" | "veto" | "refund";
 
   const state: {
     address: string | null;
+    walletId: string | null;
     overview: Overview | null;
     loadError: string | null;
     busy: ActionName | null;
-  } = { address: null, overview: null, loadError: null, busy: null };
+  } = { address: null, walletId: null, overview: null, loadError: null, busy: null };
 
   function link(text: string, href: string, className = ""): HTMLAnchorElement {
     return el("a", { textContent: text, href, target: "_blank", rel: "noopener noreferrer", className });
@@ -84,6 +86,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
   const mineBody = el("div");
   const mineResult = el("div", { className: "result" });
   const claimButton = el("button", { className: "btn", textContent: "Claim reward" });
+  const claimAction = actionButton(claimButton);
   const claimHint = el("p", { className: "hint" });
 
   const vetoButton = el("button", { className: "btn secondary", textContent: "Veto the root" });
@@ -101,8 +104,30 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     sponsorResult,
   );
 
+  const cosignerList = el("div", { className: "cosigner-list" });
+  const cosignerWrap = el("div", { className: "cosigner-wrap", hidden: true }, [
+    el("div", { className: "label", textContent: "Additional quorum signers" }),
+    cosignerList,
+  ]);
+  const publishButton = el("button", { className: "btn", textContent: "Publish root" });
+  const publishAction = actionButton(publishButton);
+  const publishHint = el("p", { className: "hint" });
+  const operatorResult = el("div", { className: "result" });
+  const operatorCard = card(
+    "Operator controls",
+    el("p", { className: "hint", textContent: "Only the campaign operator or a quorum signer sees this card." }),
+    cosignerWrap,
+    publishButton,
+    publishHint,
+    operatorResult,
+  );
+  operatorCard.hidden = true;
+  const selectedCosigners = new Set<string>();
+  let cosignersForWallet: string | null = null;
+
   const evidenceButton = el("button", { className: "btn secondary", textContent: "Download evidence" });
   const verifyButton = el("button", { className: "btn", textContent: "Recompute the root" });
+  const verifyAction = actionButton(verifyButton);
   const verifyResult = el("div", { className: "result" });
   const verifyCard = card(
     "Verify the split yourself",
@@ -118,6 +143,8 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
 
   const claimInput = el("input", { type: "text", className: "field mono", placeholder: "Paste a claim transaction hash", spellcheck: false });
   const claimCheckButton = el("button", { className: "btn", textContent: "Check this claim" });
+  const claimCheckAction = actionButton(claimCheckButton);
+  const trackedActions = [claimAction, verifyAction, claimCheckAction, publishAction];
   const claimCheckResult = el("div", { className: "result" });
   const claimCheckCard = card(
     "Check a real claim",
@@ -207,6 +234,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
         el("div", { className: "stack" }, [
           el("section", { className: "card mine" }, [el("h2", { textContent: "Your reward" }), mineBody, claimButton, claimHint, mineResult]),
           sponsorCard,
+          operatorCard,
         ]),
       ]),
       el("div", { className: "stack spaced" }, [computedCard, verifyCard, claimCheckCard, activityCard]),
@@ -292,6 +320,8 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
         if (state.overview?.outputRef !== next.outputRef) {
           verifyResult.replaceChildren();
           claimCheckResult.replaceChildren();
+          if (!verifyAction.isBusy()) verifyAction.reset();
+          if (!claimCheckAction.isBusy()) claimCheckAction.reset();
         }
         state.overview = next;
         updatedAt = clock();
@@ -327,7 +357,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
       showError(target, error);
     } finally {
       state.busy = null;
-      if (name === "claim" || name === "veto" || name === "refund") {
+      if (name === "claim" || name === "publish" || name === "veto" || name === "refund") {
         await loadOverview(true);
       } else if (state.overview === null || state.loadError !== null) {
         await loadOverview();
@@ -337,96 +367,135 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     }
   }
 
-  function txAction(name: ActionName, target: HTMLElement, label: string, send: () => Promise<string>): () => void {
+  function txAction(
+    name: ActionName,
+    target: HTMLElement,
+    label: string,
+    send: () => Promise<string>,
+    action?: ActionButton,
+    confirm?: (hash: string, update: (n: number, blockTime?: number) => void) => Promise<void>,
+  ): () => void {
     return () =>
       void run(name, target, async () => {
+        action?.set("reading");
         showLoading(target, "Preparing the transaction…");
         client.onProgress = (message) => showLoading(target, message);
+        client.onStage = (stage, detail) => action?.set(stage, detail);
         try {
           const hash = await send();
-          if (name === "claim" && client.confirmClaim) {
+          if (confirm) {
+            action?.set("waiting");
             showTx(target, "Submitted.", hash);
             target.className = "result loading";
             const confirmation = el("div", { ariaLive: "polite", textContent: "Waiting for block" });
             target.append(confirmation);
-            await client.confirmClaim(hash, n => { confirmation.textContent = n ? `Confirming (${n}/3)` : "Waiting for block"; });
+            await confirm(hash, (n, blockTime) => {
+              confirmation.textContent = n ? `Confirming (${n}/3)` : "Waiting for block";
+              action?.set(n ? "confirming" : "waiting", "", n, blockTime);
+            });
           }
+          action?.set("done");
           showTx(target, label, hash);
+        } catch (error) {
+          action?.set("failed");
+          throw error;
         } finally {
           client.onProgress = undefined;
+          client.onStage = undefined;
         }
       });
   }
 
-  claimButton.addEventListener("click", txAction("claim", mineResult, "Reward claimed.", () => client.claim()));
+  claimButton.addEventListener(
+    "click",
+    txAction("claim", mineResult, "Reward claimed.", () => client.claim(), claimAction, client.confirmClaim ? (hash, update) => client.confirmClaim!(hash, update) : undefined),
+  );
+  publishButton.addEventListener(
+    "click",
+    txAction(
+      "publish",
+      operatorResult,
+      "Root published.",
+      () => client.publishRoot!([...selectedCosigners]),
+      publishAction,
+      client.confirmPublish ? (hash, update) => client.confirmPublish!(hash, update) : undefined,
+    ),
+  );
   vetoButton.addEventListener("click", txAction("veto", sponsorResult, "Root vetoed.", () => client.veto()));
   refundButton.addEventListener("click", txAction("refund", sponsorResult, "Budget refunded.", () => client.refund()));
 
   function runVerify(): void {
     void run("verify", verifyResult, async () => {
+      verifyAction.set("reading");
       showLoading(verifyResult, "Reading the chain and recomputing the root…");
-      const { published, recomputed, matches, leaves, publishedLeaves, publishedTotal, computedTotal, breakdown } = await client.verifyRoot();
-      const attribution = state.overview?.attribution;
-      const unit = state.overview?.campaign.rewardUnit ?? "lovelace";
-      verifyResult.className = `result ${matches ? "ok success" : "bad error"}`;
-      verifyResult.replaceChildren(
-        el("div", { className: "verdict" }, [
-          el("span", { className: "icon", textContent: matches ? "✓" : "✕" }),
-          matches ? "The published root matches" : "The published split differs",
-        ]),
-        el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Published on chain" }), el("span", { className: "hash", textContent: published })]),
-        el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Recomputed in your browser" }), el("span", { className: "hash", textContent: recomputed })]),
-        ...(publishedTotal === undefined || computedTotal === undefined ? [] : [el("p", { textContent: `Amount on chain / recomputed: ${publishedTotal} / ${computedTotal} in base units` })]),
-        ...(leaves !== undefined && publishedLeaves !== undefined
-          ? [el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Leaves on chain / recomputed" }), el("span", { textContent: `${publishedLeaves} / ${leaves}` })])]
-          : []),
-        ...(attribution
-          ? [el("p", { className: "hint", textContent: `Built from ${attribution.events} LP token events (slots ${attribution.fromSlot} to ${attribution.toSlot}).` })]
-          : []),
-        ...(breakdown && breakdown.length > 0
-          ? (() => {
-              const weighted = breakdown.some((r) => r.weight !== undefined);
-              return [
-                el("div", { className: "table-wrap breakdown-wrap" }, [
-                  el("table", { className: "breakdown" }, [
-                    el("thead", {}, [
-                      el("tr", {}, [
-                        el("th", { textContent: "Holder" }),
-                        el("th", { className: "num", textContent: "Minted" }),
-                        el("th", { className: "num", textContent: "Burned" }),
-                        el("th", { className: "num", textContent: "Out" }),
-                        el("th", { className: "num", textContent: "In" }),
-                        el("th", { className: "num", textContent: "Net LP" }),
-                        ...(weighted ? [el("th", { className: "num", textContent: "LP × time" })] : []),
-                        el("th", { className: "num", textContent: "Reward" }),
-                      ]),
-                    ]),
-                    el(
-                      "tbody",
-                      {},
-                      breakdown.map((row) =>
-                        el("tr", { className: row.eligible ? "" : "ineligible" }, [
-                          el("td", {}, [link(shorten(row.address, 12, 6), explorerAddressUrl(row.address), "hash")]),
-                          el("td", { className: "num mono", textContent: row.minted.toString() }),
-                          el("td", { className: "num mono", textContent: row.burned.toString() }),
-                          el("td", { className: "num mono", textContent: row.transferredOut.toString() }),
-                          el("td", { className: "num mono", textContent: (row.transferredIn ?? 0n).toString() }),
-                          el("td", { className: "num mono", textContent: row.net.toString() }),
-                          ...(weighted ? [el("td", { className: "num mono", textContent: formatBigInt(row.weight ?? 0n) })] : []),
-                          el("td", { className: "num mono", textContent: row.eligible ? amountText(row.amount, unit) : "0" }),
+      try {
+        const { published, recomputed, matches, leaves, publishedLeaves, publishedTotal, computedTotal, breakdown } = await client.verifyRoot();
+        const attribution = state.overview?.attribution;
+        const unit = state.overview?.campaign.rewardUnit ?? "lovelace";
+        verifyResult.className = `result ${matches ? "ok success" : "bad error"}`;
+        verifyResult.replaceChildren(
+          el("div", { className: "verdict" }, [
+            el("span", { className: "icon", textContent: matches ? "✓" : "✕" }),
+            matches ? "The published root matches" : "The published split differs",
+          ]),
+          el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Published on chain" }), el("span", { className: "hash", textContent: published })]),
+          el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Recomputed in your browser" }), el("span", { className: "hash", textContent: recomputed })]),
+          ...(publishedTotal === undefined || computedTotal === undefined ? [] : [el("p", { textContent: `Amount on chain / recomputed: ${publishedTotal} / ${computedTotal} in base units` })]),
+          ...(leaves !== undefined && publishedLeaves !== undefined
+            ? [el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Leaves on chain / recomputed" }), el("span", { textContent: `${publishedLeaves} / ${leaves}` })])]
+            : []),
+          ...(attribution
+            ? [el("p", { className: "hint", textContent: `Built from ${attribution.events} LP token events (slots ${attribution.fromSlot} to ${attribution.toSlot}).` })]
+            : []),
+          ...(breakdown && breakdown.length > 0
+            ? (() => {
+                const weighted = breakdown.some((r) => r.weight !== undefined);
+                return [
+                  el("div", { className: "table-wrap breakdown-wrap" }, [
+                    el("table", { className: "breakdown" }, [
+                      el("thead", {}, [
+                        el("tr", {}, [
+                          el("th", { textContent: "Holder" }),
+                          el("th", { className: "num", textContent: "Minted" }),
+                          el("th", { className: "num", textContent: "Burned" }),
+                          el("th", { className: "num", textContent: "Out" }),
+                          el("th", { className: "num", textContent: "In" }),
+                          el("th", { className: "num", textContent: "Net LP" }),
+                          ...(weighted ? [el("th", { className: "num", textContent: "LP × time" })] : []),
+                          el("th", { className: "num", textContent: "Reward" }),
                         ]),
+                      ]),
+                      el(
+                        "tbody",
+                        {},
+                        breakdown.map((row) =>
+                          el("tr", { className: row.eligible ? "" : "ineligible" }, [
+                            el("td", {}, [link(shorten(row.address, 12, 6), explorerAddressUrl(row.address), "hash")]),
+                            el("td", { className: "num mono", textContent: row.minted.toString() }),
+                            el("td", { className: "num mono", textContent: row.burned.toString() }),
+                            el("td", { className: "num mono", textContent: row.transferredOut.toString() }),
+                            el("td", { className: "num mono", textContent: (row.transferredIn ?? 0n).toString() }),
+                            el("td", { className: "num mono", textContent: row.net.toString() }),
+                            ...(weighted ? [el("td", { className: "num mono", textContent: formatBigInt(row.weight ?? 0n) })] : []),
+                            el("td", { className: "num mono", textContent: row.eligible ? amountText(row.amount, unit) : "0" }),
+                          ]),
+                        ),
                       ),
-                    ),
+                    ]),
                   ]),
-                ]),
-                el("p", {
-                  className: "hint",
-                  textContent: "Outgoing LP transfers (Out) reduce the sender's share; incoming transfers (In) earn no reward.",
-                }),
-              ];
-            })()
-          : []),
-      );
+                  el("p", {
+                    className: "hint",
+                    textContent: "Outgoing LP transfers (Out) reduce the sender's share; incoming transfers (In) earn no reward.",
+                  }),
+                ];
+              })()
+            : []),
+        );
+        verifyAction.set("done", matches ? "Matched" : "Mismatch");
+      } catch (error) {
+        verifyAction.set("failed");
+        throw error;
+      }
     });
   }
 
@@ -438,51 +507,61 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
 
   async function runClaimCheck(): Promise<void> {
     const hash = claimInput.value;
-    void run("verify", claimCheckResult, async () => {
+    void run("check-claim", claimCheckResult, async () => {
+      claimCheckAction.set("reading");
       showLoading(claimCheckResult, "Reading the transaction from the chain…");
-      const found = await client.verifyClaim(hash);
-      const evidence = await makeEvidence("reward-proof.claim.v1", {
-        campaignId: found.campaignId,
-        txHash: found.txHash,
-        leaf: found.index,
-        holder: found.holder,
-        amount: found.amount,
-        paid: found.paid,
-        receipt: found.receipt,
-        blockHash: found.blockHash,
-        blockHeight: found.blockHeight,
-        checks: found.checks,
-      });
-      const valid = found.checks.every((check) => check.passed || check.optional);
-      const unit = found.rewardUnit ?? state.overview?.campaign.rewardUnit ?? "lovelace";
-      const save = el("button", { className: "btn secondary small", textContent: "Download evidence" });
-      save.addEventListener("click", () => downloadText(`claim-${found.txHash.slice(0, 12)}.json`, evidenceJson(evidence)));
-      claimCheckResult.className = `result ${valid ? "ok success" : "bad error"}`;
-      claimCheckResult.replaceChildren(
-        el("div", { className: "verdict" }, [
-          el("span", { className: "icon", textContent: valid ? "✓" : "✕" }),
-          valid ? "Valid claim" : "Some checks failed",
-        ]),
-        el(
-          "ul",
-          { className: "checks" },
-          found.checks.map((check) => el("li", { className: check.passed ? "pass" : check.optional ? "note" : "fail", textContent: `${check.passed ? "✓" : check.optional ? "–" : "✕"} ${check.label}` })),
-        ),
-        el("p", { textContent: `Paid ${amountText(found.paid, unit)} · expected ${amountText(found.amount, unit)}` }),
-        ...(found.receipt ? [link("Claim receipt", `https://preprod.cardanoscan.io/token/${found.receipt}`)] : []),
-        el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Holder" }), link(shorten(found.holder, 18, 10), explorerAddressUrl(found.holder), "hash")]),
-        el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Leaf and amount" }), el("span", { className: "mono", textContent: `#${found.index} · ${amountText(found.amount, unit)}` })]),
-        el("div", { className: "kv" }, [
-          el("span", { className: "label", textContent: `Block ${found.blockHeight} · ${found.confirmations} confirmations · ${formatDateTime(found.time)}` }),
-          link(shorten(found.txHash, 12, 8), explorerTxUrl(found.txHash), "hash"),
-        ]),
-        el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Evidence fingerprint (SHA-256)" }), el("span", { className: "hash", textContent: evidence.fingerprint }), copyButton(evidence.fingerprint, "Copy fingerprint")]),
-        save,
-      );
+      try {
+        const found = await client.verifyClaim(hash);
+        const evidence = await makeEvidence("reward-proof.claim.v1", {
+          campaignId: found.campaignId,
+          txHash: found.txHash,
+          leaf: found.index,
+          holder: found.holder,
+          amount: found.amount,
+          paid: found.paid,
+          receipt: found.receipt,
+          blockHash: found.blockHash,
+          blockHeight: found.blockHeight,
+          checks: found.checks,
+        });
+        const valid = found.checks.every((check) => check.passed || check.optional);
+        const unit = found.rewardUnit ?? state.overview?.campaign.rewardUnit ?? "lovelace";
+        const save = el("button", { className: "btn secondary small", textContent: "Download evidence" });
+        save.addEventListener("click", () => downloadText(`claim-${found.txHash.slice(0, 12)}.json`, evidenceJson(evidence)));
+        claimCheckResult.className = `result ${valid ? "ok success" : "bad error"}`;
+        claimCheckResult.replaceChildren(
+          el("div", { className: "verdict" }, [
+            el("span", { className: "icon", textContent: valid ? "✓" : "✕" }),
+            valid ? "Valid claim" : "Some checks failed",
+          ]),
+          el(
+            "ul",
+            { className: "checks" },
+            found.checks.map((check) => el("li", { className: check.passed ? "pass" : check.optional ? "note" : "fail", textContent: `${check.passed ? "✓" : check.optional ? "–" : "✕"} ${check.label}` })),
+          ),
+          el("p", { textContent: `Paid ${amountText(found.paid, unit)} · expected ${amountText(found.amount, unit)}` }),
+          ...(found.receipt ? [link("Claim receipt", `https://preprod.cardanoscan.io/token/${found.receipt}`)] : []),
+          el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Holder" }), link(shorten(found.holder, 18, 10), explorerAddressUrl(found.holder), "hash")]),
+          el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Leaf and amount" }), el("span", { className: "mono", textContent: `#${found.index} · ${amountText(found.amount, unit)}` })]),
+          el("div", { className: "kv" }, [
+            el("span", { className: "label", textContent: `Block ${found.blockHeight} · ${found.confirmations} confirmations · ${formatDateTime(found.time)}` }),
+            link(shorten(found.txHash, 12, 8), explorerTxUrl(found.txHash), "hash"),
+          ]),
+          el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Evidence fingerprint (SHA-256)" }), el("span", { className: "hash", textContent: evidence.fingerprint }), copyButton(evidence.fingerprint, "Copy fingerprint")]),
+          save,
+        );
+        claimCheckAction.set("done", valid ? "Verified" : "Checks failed");
+      } catch (error) {
+        claimCheckAction.set("failed");
+        throw error;
+      }
     });
   }
 
   claimCheckButton.addEventListener("click", () => void runClaimCheck());
+  claimInput.addEventListener("input", () => {
+    if (!claimCheckAction.isBusy()) claimCheckAction.reset();
+  });
   claimInput.addEventListener("keydown", (event) => {
     if (event.key === "Enter") void runClaimCheck();
   });
@@ -507,6 +586,9 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     void run("connect", mineResult, async () => {
       showLoading(mineResult, "Connecting…");
       state.address = await client.connect(walletId);
+      state.walletId = walletId;
+      selectedCosigners.delete(walletId);
+      cosignersForWallet = null;
       rememberWallet(localStorage, walletId);
       mineResult.className = "result";
       mineResult.replaceChildren();
@@ -548,8 +630,14 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     client.disconnect();
     forgetWallet(localStorage);
     state.address = null;
+    state.walletId = null;
+    selectedCosigners.clear();
+    cosignersForWallet = null;
     mineResult.className = "result";
     mineResult.replaceChildren();
+    operatorResult.className = "result";
+    operatorResult.replaceChildren();
+    for (const action of [claimAction, publishAction]) action.reset();
     renderData();
     renderLive();
   });
@@ -567,6 +655,9 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     renderLive();
     try {
       state.address = await client.connect(wallet.id);
+      state.walletId = wallet.id;
+      selectedCosigners.delete(wallet.id);
+      cosignersForWallet = null;
     } catch (error) {
       showError(mineResult, error);
       forgetWallet(localStorage);
@@ -575,6 +666,27 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
       renderData();
       renderLive();
     }
+  }
+
+  async function refreshCosigners(walletId: string): Promise<void> {
+    cosignersForWallet = walletId;
+    const wallets = await listWallets().catch(() => []);
+    if (state.walletId !== walletId) return;
+    const others = wallets.filter((w) => w.id !== walletId);
+    if (others.length === 0) {
+      cosignerList.replaceChildren(el("p", { className: "hint", textContent: "Install another CIP-30 wallet to cosign in the browser, or publish from the CLI." }));
+      return;
+    }
+    cosignerList.replaceChildren(
+      ...others.map((wallet) => {
+        const input = el("input", { type: "checkbox", checked: selectedCosigners.has(wallet.id) });
+        input.addEventListener("change", () => {
+          if (input.checked) selectedCosigners.add(wallet.id);
+          else selectedCosigners.delete(wallet.id);
+        });
+        return el("label", { className: "cosigner-option" }, [input, wallet.name]);
+      }),
+    );
   }
 
   function amountText(amount: bigint, unit: string): string {
@@ -592,10 +704,11 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     state.loadError = null;
     client.selectCampaign(selectedId);
     render();
-    for (const box of [verifyResult, claimCheckResult, mineResult, sponsorResult]) {
+    for (const box of [verifyResult, claimCheckResult, mineResult, sponsorResult, operatorResult]) {
       box.className = "result";
       box.replaceChildren();
     }
+    for (const action of trackedActions) action.reset();
     void loadOverview(true);
   });
 
@@ -806,6 +919,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     const now = clock();
     const overview = state.overview;
     const busy = state.busy !== null;
+    for (const action of trackedActions) action.tick(now);
 
     connectButton.textContent = state.address ? shorten(state.address, 12, 6) : "Connect wallet";
     connectButton.title = state.address ? "Click to disconnect" : "";
@@ -831,6 +945,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
       for (const step of stepsList.children) step.className = "step";
       claimButton.hidden = true;
       sponsorCard.hidden = true;
+      operatorCard.hidden = true;
       mineBody.replaceChildren(...(state.loadError ? [] : [el("div", {className:"skeleton waiting-line", ariaLabel:"Reading reward"})]));
       if (state.loadError) {
         bigNumber.className = "big";
@@ -943,6 +1058,17 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     sponsorCard.hidden = !isSponsor(campaign, myKey);
     applyAvailability(vetoButton, vetoHint, canVeto(campaign, now));
     applyAvailability(refundButton, refundHint, canRefund(campaign, now));
+
+    const showOperator = Boolean(client.publishRoot) && isOperator(operator, myKey);
+    operatorCard.hidden = !showOperator;
+    if (showOperator) {
+      const needsCosigners = operator.kind === "script" && (operator.threshold ?? 1) > 1;
+      cosignerWrap.hidden = !needsCosigners;
+      if (needsCosigners && state.walletId && cosignersForWallet !== state.walletId) {
+        void refreshCosigners(state.walletId);
+      }
+      applyAvailability(publishButton, publishHint, canPublish(campaign, now));
+    }
   }
 
   render();

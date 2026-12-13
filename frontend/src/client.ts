@@ -107,16 +107,21 @@ export type ClaimEvidence = {
 
 export type Reward = { index: number; amount: bigint; claimed: boolean } | null;
 
+export type TxStage = "reading" | "signing" | "submitting" | "waiting" | "confirming";
+
 export interface CampaignClient {
   connect(walletId: string): Promise<string>;
   disconnect(): void;
   selectCampaign?(campaignId: string): void;
   onProgress?: (message: string) => void;
+  onStage?: (stage: TxStage, detail?: string) => void;
   getCampaign(): Promise<Campaign>;
   getOverview(onCampaign?: (campaign: Campaign) => void): Promise<Overview>;
   verifyClaim(txHash: string): Promise<ClaimEvidence>;
   getMyReward(): Promise<Reward>;
   verifyRoot(): Promise<RootCheck>;
+  publishRoot?(cosigners: string[]): Promise<string>;
+  confirmPublish?(hash: string, update: (n: number, blockTime?: number) => void): Promise<void>;
   confirmClaim?(hash: string, update: (n: number, blockTime?: number) => void): Promise<void>;
   claim(): Promise<string>;
   veto(): Promise<string>;

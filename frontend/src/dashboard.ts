@@ -1,7 +1,8 @@
 import { actionButton, type ActionButton } from "./action-button.js";
 import { explorerAddressUrl, explorerTxUrl, type CampaignClient, type Overview } from "./client.js";
 import { downloadText, evidenceJson, makeEvidence } from "./evidence.js";
-import { formatAda, formatBigInt, formatCountdown, formatDateTime, formatShare, readableError, shareWidth, shorten } from "./format.js";
+import { campaignOptionText, formatAda, formatBigInt, formatCountdown, formatDateTime, formatShare, readableError, shareWidth, shorten } from "./format.js";
+import { hashChip } from "./hash-chip.js";
 import { canClaim, canPublish, canRefund, canVeto, isOperator, isSponsor, statusOf, STEPS, type Availability } from "./rules.js";
 import { el } from "./dom.js";
 import { findWallet, forgetWallet, recalledWallet, rememberWallet } from "./session.js";
@@ -58,7 +59,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
   const subLine = el("div", { className: "sub" });
   const barFill = el("span");
   const bar = el("div", { className: "bar" }, [barFill]);
-  const budgetLegend = el("div", {className:"label"});
+  const budgetLegend = el("dl", { className: "budget-tiles" });
   const progressLine = el("div", { className: "label" });
   const disputeValue = el("div", { className: "value", textContent: "…" });
   const disputeNote = el("div", { className: "label" });
@@ -74,7 +75,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     STEPS.map((name) => el("li", { className: "step", textContent: name })),
   );
 
-  const phaseProgress = el("progress", { max: STEPS.length - 1, value: 0, ariaLabel: "Campaign phase" });
+  const phaseProgress = el("progress", { className: "sr-only", max: STEPS.length - 1, value: 0, ariaLabel: "Campaign phase" });
   const attributionBadge = el("div", { className: "attribution-rule label", textContent: "Attribution: v1 net mint" });
   const lpTimeHead = el("th", { className: "num", textContent: "LP × time", hidden: true });
   const rewardsBody = el("tbody");
@@ -179,11 +180,13 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
         el("h1", {}, ["Rewards anyone can ", el("em", { textContent: "verify" }), "."]),
         lead,
         el("div", { className: "actions" }, [verifyHero, contractLink]),
-        loadError, freshness, refresh,
+        el("div", { className: "freshness-row" }, [freshness, refresh]),
+        loadError,
       ]),
       campaignBar,
       el("section", { className: "panel stats" }, [
-        el("div", {}, [
+        el("div", { className: "stats-phase" }, [stepsList, phaseProgress]),
+        el("div", { className: "stats-amount" }, [
           el("div", { className: "label", textContent: "Still to claim" }),
           bigNumber,
           subLine,
@@ -209,7 +212,6 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
           ]),
         ]),
       ]),
-      stepsList, phaseProgress,
       el("div", { className: "columns" }, [
         card(
           "Rewards",
@@ -279,13 +281,6 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
 
   function showTx(target: HTMLElement, label: string, txHash: string): void {
     target.className = "result success";
-    const copy = el("button", { className: "btn secondary small inline-action", textContent: "Copy hash" });
-    copy.addEventListener("click", () => {
-      void navigator.clipboard.writeText(txHash).then(
-        () => (copy.textContent = "Copied"),
-        () => (copy.textContent = "Copy failed"),
-      );
-    });
     const check = el("button", { className: "btn secondary small inline-action", textContent: "Check this transaction" });
     check.addEventListener("click", () => {
       claimInput.value = txHash;
@@ -295,8 +290,8 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     target.replaceChildren(
       `${label} `,
       link("View the transaction", explorerTxUrl(txHash)),
-      el("div", { className: "hash tx-hash", textContent: txHash }),
-      el("div", { className: "actions left" }, [copy, check]),
+      el("div", { className: "tx-hash" }, [hashChip(txHash, { href: explorerTxUrl(txHash), what: "transaction hash" })]),
+      el("div", { className: "actions left" }, [check]),
     );
     claimInput.value = txHash;
   }
@@ -451,8 +446,8 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
             el("span", { className: "icon", textContent: matches ? "✓" : "✕" }),
             matches ? "The published root matches" : "The published split differs",
           ]),
-          el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Published on chain" }), el("span", { className: "hash", textContent: published })]),
-          el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Recomputed in your browser" }), el("span", { className: "hash", textContent: recomputed })]),
+          el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Published on chain" }), hashChip(published, { what: "published root" })]),
+          el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Recomputed in your browser" }), hashChip(recomputed, { what: "recomputed root" })]),
           ...(publishedTotal === undefined || computedTotal === undefined ? [] : [el("p", { textContent: `Amount on chain / recomputed: ${publishedTotal} / ${computedTotal} in base units` })]),
           ...(leaves !== undefined && publishedLeaves !== undefined
             ? [el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Leaves on chain / recomputed" }), el("span", { textContent: `${publishedLeaves} / ${leaves}` })])]
@@ -560,7 +555,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
             el("span", { className: "label", textContent: `Block ${found.blockHeight} · ${found.confirmations} confirmations · ${formatDateTime(found.time)}` }),
             link(shorten(found.txHash, 12, 8), explorerTxUrl(found.txHash), "hash"),
           ]),
-          el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Evidence fingerprint (SHA-256)" }), el("span", { className: "hash", textContent: evidence.fingerprint }), copyButton(evidence.fingerprint, "Copy fingerprint")]),
+          el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Evidence fingerprint (SHA-256)" }), hashChip(evidence.fingerprint, { what: "evidence fingerprint" })]),
           save,
         );
         claimCheckAction.set("done", valid ? "Verified" : "Checks failed");
@@ -745,7 +740,12 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     if (!campaignBar.hidden) {
       campaignSelect.replaceChildren(
         ...choices.map((choice) =>
-          el("option", { value: choice.id, textContent: choice.label, selected: choice.id === overview.campaign.id }),
+          el("option", {
+            value: choice.id,
+            textContent: campaignOptionText(choice.label),
+            title: `Campaign id ${choice.id}`,
+            selected: choice.id === overview.campaign.id,
+          }),
         ),
       );
       campaignSelect.value = overview.campaign.id;
@@ -755,7 +755,8 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     }
 
     contractLink.href = overview.outputRef ? explorerTxUrl(overview.outputRef.split("#")[0]!) : explorerAddressUrl(overview.contractAddress);
-    contractLink.textContent = overview.outputRef ? `Campaign output #${overview.outputRef.split("#")[1]}` : "View the contract";
+    contractLink.textContent = overview.outputRef ? "View on-chain campaign" : "View the contract";
+    contractLink.title = overview.outputRef ? `Campaign output ${overview.outputRef}` : overview.contractAddress;
     const myKeys = state.address ? addressKeys(state.address) : null;
     const isMine = (row: { pkh: string; skh: string }) => myKeys !== null && row.pkh === myKeys.pkh && row.skh === myKeys.skh;
     const unit = overview.campaign.rewardUnit;
@@ -825,13 +826,13 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
           el("div", { className: "kv" }, [
             el("span", { className: "label", textContent: "Counted LP" }),
             el("span", {
-              className: "mono",
+              className: "num-text",
               textContent: `${formatBigInt(sampleBreakdown.net)} LP (${formatBigInt(sampleBreakdown.minted)} minted − ${formatBigInt(sampleBreakdown.burned)} burned − ${formatBigInt(sampleBreakdown.transferredOut)} out)`,
             }),
           ]),
           el("div", { className: "kv" }, [
             el("span", { className: "label", textContent: "Slots held" }),
-            el("span", { className: "mono", textContent: sampleSlots === undefined ? "Duration is not used by v1" : `${formatBigInt(sampleSlots)} of ${formatBigInt(windowSlots)} slots` }),
+            el("span", { className: "num-text", textContent: sampleSlots === undefined ? "Duration is not used by v1" : `${formatBigInt(sampleSlots)} of ${formatBigInt(windowSlots)} slots` }),
           ]),
           el("div", { className: "kv" }, [
             el("span", { className: "label", textContent: isV2 ? "Weight (LP × slots)" : "Weight (net LP)" }),
@@ -908,7 +909,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
           ...(row.signers && row.signers.length > 0
             ? [
                 el("span", {
-                  className: "signers-note mono",
+                  className: "signers-note",
                   textContent: signersText(row.signers),
                 }),
               ]
@@ -986,6 +987,12 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     const pending = overview.rewards.length > 0 && campaign.phase === "proposed" ? totalSum - claimedSum : campaign.balance;
     const status = statusOf({ ...campaign, balance: pending }, now);
     statusPill.className = `pill ${status.tone}`;
+    const selectedChoice = overview.campaigns?.find((choice) => choice.id === campaign.id);
+    const selectedOption = campaignSelect.selectedOptions[0];
+    if (selectedChoice && selectedOption) {
+      const text = campaignOptionText(selectedChoice.label, status.label);
+      if (selectedOption.textContent !== text) selectedOption.textContent = text;
+    }
     statusPill.textContent = status.label;
 
     const budget = overview.total ?? campaign.balance;
@@ -997,7 +1004,9 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     barFill.style.width = `${ratio}%`;
     const claimedCount = overview.rewards.filter((r) => r.claimed).length;
     const refundable = now > campaign.claimDeadline ? campaign.balance : 0n;
-    budgetLegend.textContent = `Claimed ${amountText(claimedSum, campaign.rewardUnit)} · Unclaimed ${amountText(refundable ? 0n : pending, campaign.rewardUnit)} · Refundable ${amountText(refundable, campaign.rewardUnit)}`;
+    const tile = (name: string, amount: bigint) =>
+      el("div", { className: "budget-tile" }, [el("dt", { className: "label", textContent: name }), el("dd", { textContent: amountText(amount, campaign.rewardUnit) })]);
+    budgetLegend.replaceChildren(tile("Claimed", claimedSum), tile("Unclaimed", refundable ? 0n : pending), tile("Refundable", refundable));
     bar.dataset.refundable = String(refundable > 0n);
     progressLine.textContent = overview.rewards.length ? `${claimedCount} of ${overview.rewards.length} holders claimed` : "No root published yet";
 
@@ -1014,11 +1023,11 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     const operator = overview.operator;
     if (operator.kind === "key") {
       operatorValue.textContent = "One key";
-      operatorNote.textContent = `Key ${shorten(operator.hash, 8, 6)}`;
+      operatorNote.replaceChildren("Key ", hashChip(operator.hash, { what: "operator key hash" }));
       operatorSigners.replaceChildren();
     } else if (operator.threshold !== null && operator.signers !== null) {
       operatorValue.textContent = `${operator.threshold} of ${operator.signers} quorum`;
-      operatorNote.textContent = `${operator.threshold} of ${operator.signers} needed · ${operator.hash}`;
+      operatorNote.replaceChildren(`${operator.threshold} of ${operator.signers} needed · `, hashChip(operator.hash, { what: "quorum script hash" }));
       const approved = new Set(operator.approvedBy ?? []);
       operatorSigners.replaceChildren(
         ...(operator.quorumSigners ?? []).map((hash, i) => {
@@ -1035,7 +1044,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
       if (!operator.approvedBy && campaign.root) operatorSigners.append("Signers not available");
     } else {
       operatorValue.textContent = "Script quorum";
-      operatorNote.textContent = `Script ${shorten(operator.hash, 8, 6)}`;
+      operatorNote.replaceChildren("Script ", hashChip(operator.hash, { what: "operator script hash" }));
       operatorSigners.replaceChildren();
     }
     if (campaign.claimDeadline > now) {

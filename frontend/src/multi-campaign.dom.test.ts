@@ -423,3 +423,37 @@ describe("multi-campaign lifecycle and isolation", () => {
     dash.stop();
   });
 });
+
+describe("campaign card layout states", () => {
+  it("puts the phase timeline first, labels the selector by name and phase, and never prints a full hash in the card", async () => {
+    const client = new MultiCampaignFixtureClient();
+    const host = document.createElement("div");
+    document.body.append(host);
+
+    const dash = mountDashboard(host, { client, now: () => NOW });
+    await settle();
+
+    const card = host.querySelector(".stats")!;
+    expect(card.firstElementChild!.className).toBe("stats-phase");
+    expect(card.firstElementChild!.querySelector(".steps [aria-current=step]")!.textContent).toBe("Claims open");
+    expect(card.querySelector(".stats-amount .big")).not.toBeNull();
+    expect(card.querySelector(".timers")).not.toBeNull();
+    expect([...card.querySelectorAll(".budget-tile dt")].map((n) => n.textContent)).toEqual(["Claimed", "Unclaimed", "Refundable"]);
+    expect(card.textContent).not.toContain(OPERATOR);
+    expect(card.querySelector<HTMLElement>(".hash-chip")!.dataset.hash).toBe(OPERATOR);
+
+    const select = host.querySelector<HTMLSelectElement>(".campaign-select")!;
+    const selected = select.selectedOptions[0]!;
+    expect(selected.textContent).toBe("Campaign A · Claims open");
+    expect(selected.title).toBe(`Campaign id ${ID_OPEN}`);
+    expect(select.textContent).not.toContain(ID_OPEN);
+
+    const onChain = [...host.querySelectorAll<HTMLAnchorElement>(".hero a")].find((a) => a.textContent === "View on-chain campaign")!;
+    expect(onChain.title).toBe(`Campaign output ${TX_SPENT_A}#0`);
+
+    const row = host.querySelector(".hero .freshness-row")!;
+    expect(row.textContent).toContain("Updated");
+    expect(row.querySelector("button")!.textContent).toBe("Refresh");
+    dash.stop();
+  });
+});

@@ -92,3 +92,29 @@ export function formatBigInt(value: bigint): string {
 export function shorten(value: string, head = 10, tail = 6): string {
   return value.length <= head + tail + 1 ? value : `${value.slice(0, head)}…${value.slice(-tail)}`;
 }
+
+/** Short form for a hash in a card: first 6 and last 4 characters. */
+export function shortHash(hash: string): string {
+  return shorten(hash, 6, 4);
+}
+
+const RECORDED_STATUS = new Set(["active", "settled", "closed", "refunded", "open"]);
+
+/**
+ * Human name for a campaign choice. Drops the trailing "(id…)" and a recorded
+ * status word, because the selector shows the live phase instead.
+ */
+export function campaignName(label: string): string {
+  const withoutId = label.replace(/\s*\([0-9a-fA-F]+…?\.{0,3}\)\s*$/, "").trim();
+  const parts = withoutId.split(" · ").map((part) => part.trim()).filter(Boolean);
+  if (parts.length > 1 && RECORDED_STATUS.has(parts[0]!.toLowerCase())) parts.shift();
+  return parts.join(" · ") || label;
+}
+
+/** Selector text: the name, plus the live phase for the campaign on screen. */
+export function campaignOptionText(label: string, livePhase?: string): string {
+  const name = campaignName(label);
+  if (!livePhase) return name;
+  const parts = name.split(" · ").filter((part) => part.toLowerCase() !== livePhase.toLowerCase());
+  return [...parts, livePhase].join(" · ");
+}

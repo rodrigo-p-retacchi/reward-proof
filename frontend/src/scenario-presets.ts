@@ -94,6 +94,21 @@ export const PLAIN_RULES: Record<string, string> = {
   [RULES.dispute_reject]: "A rejected dispute keeps the bond in the campaign budget.",
 };
 
+const SOURCE = "https://github.com/rodrigo-p-retacchi/reward-proof/blob/0b9339aec8b0f4a83d186bf792bf36867bfc4871/on-chain/lib/reward_proof";
+
+/** Where each check lives in the validator source, so a reader can see the real code. */
+export const RULE_SOURCE: Record<string, string> = {
+  [RULES.fund]: `${SOURCE}/campaign.ak#L22`,
+  [RULES.claim]: `${SOURCE}/campaign.ak#L113`,
+  [RULES.merkle]: `${SOURCE}/campaign.ak#L113`,
+  [RULES.veto]: `${SOURCE}/campaign.ak#L192`,
+  [RULES.republish]: `${SOURCE}/campaign.ak#L151`,
+  [RULES.quorum]: `${SOURCE}/quorum.ak#L14`,
+  [RULES.refund]: `${SOURCE}/campaign.ak#L140`,
+  [RULES.dispute]: `${SOURCE}/sharded.ak#L260`,
+  [RULES.dispute_reject]: `${SOURCE}/sharded.ak#L313`,
+};
+
 function eventSentence(event: PositionEvent, end: number): string {
   const who = holderName(event.holder);
   const when = dayText(event.slot, end);

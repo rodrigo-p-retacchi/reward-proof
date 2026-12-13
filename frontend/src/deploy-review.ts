@@ -159,7 +159,9 @@ export function createDeployReviewDialog(options: DeployReviewOptions): HTMLDial
 
   let connectedAddress: string | null = options.connectedAddress ?? null;
   let operatorMode: OperatorMode = deployment.quorum ? "quorum" : "key";
-  let operatorKey: string = deployment.quorum?.signers[0] ?? deployment.settings.authKeyHash;
+  // A single-key operator starts as the connected wallet, never as someone else's key.
+  let operatorKey: string = (options.connectedAddress ? paymentKeyHash(options.connectedAddress) : null) ?? "";
+  let deployed_ = false;
   let quorumSigners: string[] = deployment.quorum ? [...deployment.quorum.signers] : [deployment.settings.authKeyHash];
   let quorumThreshold: number = deployment.quorum?.threshold ?? 1;
   let attributionVersion: 1 | 2 = 2;
@@ -196,6 +198,7 @@ export function createDeployReviewDialog(options: DeployReviewOptions): HTMLDial
     className: "field mono",
     ariaLabel: "Operator key hash",
     value: operatorKey,
+    placeholder: "Connect a wallet, or paste the operator's key hash",
     spellcheck: false,
   });
   const useMyKeyBtn = el("button", { type: "button", className: "btn secondary small", textContent: "Use connected wallet" });
@@ -277,6 +280,14 @@ export function createDeployReviewDialog(options: DeployReviewOptions): HTMLDial
   const signBtn = el("button", { type: "button", className: "btn", textContent: "Sign & deploy to preprod" });
   const signAction = actionButton(signBtn);
   const resultBox = el("div", { className: "result" });
+
+  /** Freezes the form while a deploy is in flight, and for good once it succeeded. */
+  function lockForm(locked: boolean): void {
+    for (const node of dialog.querySelectorAll<HTMLInputElement | HTMLButtonElement | HTMLSelectElement>("input, select, textarea, button")) {
+      if (node === closeBtn || node === signBtn || resultBox.contains(node)) continue;
+      node.disabled = locked;
+    }
+  }
 
   function sponsorKey(): string | null {
     if (!connectedAddress) return null;
@@ -372,6 +383,10 @@ export function createDeployReviewDialog(options: DeployReviewOptions): HTMLDial
   function updateValidation(): DeployValidation {
     const key = sponsorKey();
     sponsorInput.value = key ?? "";
+    if (key && !operatorKey.trim()) {
+      operatorKey = key;
+      operatorKeyInput.value = key;
+    }
     walletStatus.textContent = connectedAddress
       ? `Connected: ${shorten(connectedAddress, 14, 8)}`
       : "No wallet connected";
@@ -395,7 +410,7 @@ export function createDeployReviewDialog(options: DeployReviewOptions): HTMLDial
     errorList.replaceChildren(...check.errors.map((msg) => el("li", { textContent: msg })));
 
     if (!signAction.isBusy()) {
-      signBtn.disabled = !check.canSign || !client.createCampaign;
+      signBtn.disabled = deployed_ || !check.canSign || !client.createCampaign;
     }
     return check;
   }
@@ -471,7 +486,8 @@ export function createDeployReviewDialog(options: DeployReviewOptions): HTMLDial
 
   signBtn.addEventListener("click", async () => {
     const check = updateValidation();
-    if (!check.canSign || !client.createCampaign) return;
+    if (deployed_ || !check.canSign || !client.createCampaign) return;
+    lockForm(true);
     signAction.set("reading");
     resultBox.className = "result loading";
     resultBox.replaceChildren("Preparing transaction for preprod…");
@@ -502,6 +518,7 @@ export function createDeployReviewDialog(options: DeployReviewOptions): HTMLDial
         operatorKey: operatorMode === "key" ? operatorKey.trim().toLowerCase() : undefined,
         quorum,
       });
+      deployed_ = true;
       signAction.set("done");
 
       const command =
@@ -527,7 +544,7 @@ export function createDeployReviewDialog(options: DeployReviewOptions): HTMLDial
 
       resultBox.className = "result success";
       resultBox.replaceChildren(
-        el("p", { className: "deploy-waiting", textContent: "Waiting for confirmation… Once indexed, this campaign will appear in the selector from chain data." }),
+        el("p", { className: "deploy-waiting", textContent: "Campaign created on preprod. It shows in the campaign list within about a minute." }),
         el("div", { className: "kv" }, [
           el("span", { className: "label", textContent: "Transaction" }),
           el("a", {
@@ -546,13 +563,14 @@ export function createDeployReviewDialog(options: DeployReviewOptions): HTMLDial
         el("div", { className: "actions left" }, [
           el("a", {
             href: `./?campaign=${encodeURIComponent(deployed.campaignId)}`,
-            className: "btn secondary small",
-            textContent: "Open on campaign page",
+            className: "btn small",
+            textContent: "Open the campaign",
           }),
         ]),
       );
       options.onDeployed?.(deployed);
     } catch (error) {
+      lockForm(false);
       signAction.set("failed");
       resultBox.className = "result error";
       resultBox.replaceChildren(readableError(error));

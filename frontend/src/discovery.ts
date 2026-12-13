@@ -187,7 +187,7 @@ export function mergeCampaignChoices(
       seedLabels.get(key) ??
       (mineLabels.get(key)?.trim() || undefined) ??
       pendingMatch?.label ??
-      `${item.sharded ? `Sharded (${item.shardCount ?? 16}x)` : "On-chain"} · ${phaseTag(item.phase)} (${shorten(item.campaignId, 8, 0)})`;
+      `${item.sharded ? `${item.shardCount ?? 16}-shard campaign` : "Campaign"} (${shorten(item.campaignId, 8, 0)})`;
     choices.push({ id: item.campaignId, label });
   }
 

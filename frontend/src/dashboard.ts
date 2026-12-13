@@ -52,6 +52,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
   const subLine = el("div", { className: "sub" });
   const barFill = el("span");
   const bar = el("div", { className: "bar" }, [barFill]);
+  const budgetLegend = el("div", {className:"label"});
   const progressLine = el("div", { className: "label" });
   const disputeValue = el("div", { className: "value", textContent: "…" });
   const disputeNote = el("div", { className: "label" });
@@ -156,7 +157,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
           bigNumber,
           subLine,
           bar,
-          progressLine,
+          progressLine, budgetLegend,
         ]),
         el("div", { className: "timers" }, [
           el("div", { className: "timer" }, [
@@ -797,7 +798,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
       bigNumber.textContent = "…";
       lead.textContent = defaultLead;
       for (const node of [disputeValue, deadlineValue, operatorValue]) node.textContent = "…";
-      for (const node of [subLine, progressLine, disputeNote, deadlineNote, operatorNote, operatorSigners, rewardsBody, rewardsNote, activityList]) node.replaceChildren();
+      for (const node of [subLine, budgetLegend, progressLine, disputeNote, deadlineNote, operatorNote, operatorSigners, rewardsBody, rewardsNote, activityList]) node.replaceChildren();
       computedCard.hidden = true;
       barFill.style.width = "0%";
       contractLink.removeAttribute("href");
@@ -828,7 +829,10 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     const ratio = totalSum === 0n ? 0 : Number((claimedSum * 1000n) / totalSum) / 10;
     barFill.style.width = `${ratio}%`;
     const claimedCount = overview.rewards.filter((r) => r.claimed).length;
-    progressLine.textContent = overview.rewards.length ? `${claimedCount} of ${overview.rewards.length} rewards claimed` : "No root published yet";
+    const refundable = now > campaign.claimDeadline ? campaign.balance : 0n;
+    budgetLegend.textContent = `Claimed ${amountText(claimedSum, campaign.rewardUnit)} · Unclaimed ${amountText(refundable ? 0n : pending, campaign.rewardUnit)} · Refundable ${amountText(refundable, campaign.rewardUnit)}`;
+    bar.dataset.refundable = String(refundable > 0n);
+    progressLine.textContent = overview.rewards.length ? `${claimedCount} of ${overview.rewards.length} holders claimed` : "No root published yet";
 
     if (campaign.disputeEnd === null) {
       disputeValue.textContent = "Not started";

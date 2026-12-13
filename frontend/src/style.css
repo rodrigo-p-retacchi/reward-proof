@@ -939,3 +939,8 @@ body {
   gap: var(--s3) var(--s5);
   margin-top: var(--s3);
 }
+
+.bar[data-refundable="true"] { background-color: #ab7b24; }
+@media (prefers-reduced-motion: no-preference) {
+  .bar > span { transition: width 260ms ease-out; }
+}

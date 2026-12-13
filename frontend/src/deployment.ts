@@ -20,6 +20,18 @@ export type CampaignEntry = {
   quorum?: QuorumInfo;
 };
 
+export type EvidenceKind = "create" | "publish" | "claim" | "dispute" | "refund";
+
+/** A real preprod transaction that shows one step of the protocol. */
+export type EvidenceTx = {
+  kind: EvidenceKind;
+  label: string;
+  campaignId: string;
+  txHash: string;
+  /** Shard UTxOs the transaction created or closed, when it touches shards. */
+  shards?: number;
+};
+
 export type ScriptSet = {
   policyId: string;
   address: string;
@@ -37,6 +49,7 @@ export type PreprodDeployment = {
     sharded: ScriptSet;
   };
   campaigns?: CampaignEntry[];
+  evidence?: EvidenceTx[];
 };
 
 export const DEPLOYMENT_PATH = "deployments/preprod.json";
@@ -192,6 +205,30 @@ function scriptSet(value: unknown, where: string): ScriptSet {
   };
 }
 
+const EVIDENCE_KINDS: EvidenceKind[] = ["create", "publish", "claim", "dispute", "refund"];
+
+function evidenceList(value: unknown): EvidenceTx[] {
+  if (!Array.isArray(value)) fail("evidence must be a list.");
+  return value.map((item, i) => {
+    const where = `evidence[${i}]`;
+    const entry = record(item, where);
+    if (!EVIDENCE_KINDS.includes(entry.kind as EvidenceKind)) fail(`${where}.kind must be one of ${EVIDENCE_KINDS.join(", ")}.`);
+    if (typeof entry.label !== "string" || !entry.label.trim()) fail(`${where}.label must be a non-empty string.`);
+    if (typeof entry.campaignId !== "string" || !/^[0-9a-fA-F]{64}$/.test(entry.campaignId)) fail(`${where}.campaignId must be 64 hex characters.`);
+    if (typeof entry.txHash !== "string" || !/^[0-9a-fA-F]{64}$/.test(entry.txHash)) fail(`${where}.txHash must be 64 hex characters.`);
+    if (entry.shards !== undefined && (typeof entry.shards !== "number" || !Number.isInteger(entry.shards) || entry.shards < 1)) {
+      fail(`${where}.shards must be a positive integer.`);
+    }
+    return {
+      ...(entry.shards === undefined ? {} : { shards: entry.shards as number }),
+      kind: entry.kind as EvidenceKind,
+      label: entry.label,
+      campaignId: entry.campaignId.toLowerCase(),
+      txHash: entry.txHash.toLowerCase(),
+    };
+  });
+}
+
 export function parseDeployment(value: unknown): PreprodDeployment {
   const root = record(value, "the file");
   if (typeof root.campaignId !== "string" || !/^[0-9a-fA-F]{64}$/.test(root.campaignId)) {
@@ -212,6 +249,7 @@ export function parseDeployment(value: unknown): PreprodDeployment {
           },
         }),
     ...(root.campaigns === undefined ? {} : { campaigns: campaignEntries(root.campaigns) }),
+    ...(root.evidence === undefined ? {} : { evidence: evidenceList(root.evidence) }),
   };
 }
 

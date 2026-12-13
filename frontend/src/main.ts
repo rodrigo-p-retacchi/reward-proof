@@ -1,6 +1,6 @@
 import type { CampaignClient, TxStage } from "./client.js";
 import { mountDashboard } from "./dashboard.js";
-import { labHref } from "./nav.js";
+import { labHref, OVERVIEW_HREF, opensApp } from "./nav.js";
 
 function createLazyClient(): CampaignClient {
   let instance: Promise<CampaignClient> | null = null;
@@ -63,8 +63,24 @@ function createLazyClient(): CampaignClient {
 }
 
 const app = document.querySelector<HTMLElement>("#app")!;
-if (new URLSearchParams(location.search).get("mode") === "scenarios") {
-  void import("./scenarios.js").then(({ mountScenarios }) => mountScenarios(app, { client: createLazyClient() }));
+
+function overviewLink(): HTMLAnchorElement {
+  const link = document.createElement("a");
+  link.href = OVERVIEW_HREF;
+  link.className = "overview-link";
+  link.textContent = "Overview";
+  return link;
+}
+
+if (!opensApp(location.search)) {
+  void Promise.all([import("./landing.js"), import("./deployment.js")]).then(([{ mountLanding }, { loadDeployment }]) =>
+    mountLanding(app, { loadDeployment: () => loadDeployment(), testCount: __TEST_COUNT__ }),
+  );
+} else if (new URLSearchParams(location.search).get("mode") === "scenarios") {
+  void import("./scenarios.js").then(({ mountScenarios }) => {
+    mountScenarios(app, { client: createLazyClient() });
+    app.querySelector(".lab-top")?.prepend(overviewLink());
+  });
 } else {
   mountDashboard(app, { client: createLazyClient(), now: Date.now });
   const link = document.createElement("a");
@@ -72,5 +88,7 @@ if (new URLSearchParams(location.search).get("mode") === "scenarios") {
   // The campaign page rewrites ?campaign= after load, so read it on click.
   link.addEventListener("click", () => (link.href = labHref(location.search)));
   link.textContent = "Scenario lab";
-  app.querySelector(".topbar")?.insertBefore(link, app.querySelector("#connect-button"));
+  const topbar = app.querySelector(".topbar");
+  topbar?.insertBefore(overviewLink(), topbar.querySelector(".spacer"));
+  topbar?.insertBefore(link, app.querySelector("#connect-button"));
 }

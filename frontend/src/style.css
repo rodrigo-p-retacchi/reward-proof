@@ -1383,3 +1383,36 @@ th {
   justify-content: space-between;
   gap: var(--s2);
 }
+
+/* Small way back to the overview from inside the app. */
+.overview-link {
+  color: var(--muted);
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.overview-link:hover,
+.overview-link:focus-visible {
+  color: var(--text);
+}
+
+/* Header links stay on one line; on phones they move under the brand and wallet button. */
+.topbar > a:not(.btn) {
+  white-space: nowrap;
+}
+
+@media (max-width: 560px) {
+  .topbar {
+    flex-wrap: wrap;
+    row-gap: var(--s2);
+  }
+
+  .topbar > a:not(.btn) {
+    order: 3;
+    font-size: 14px;
+  }
+
+  .topbar > .overview-link {
+    margin-right: var(--s3);
+  }
+}

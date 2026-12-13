@@ -93,5 +93,39 @@
         "threshold": 2
       }
     }
+  ],
+  "evidence": [
+    {
+      "kind": "create",
+      "label": "Create a 16-shard campaign",
+      "campaignId": "9463c1a82e08eb2bd61041311cd24b2bf1fa27f61191aa1e628fec0d84fc29e3",
+      "txHash": "7073b1ac3d75fdb372efe2f904c3dcfa3aeef18afb0ba83a66e03992dbb64ae5",
+      "shards": 16
+    },
+    {
+      "kind": "publish",
+      "label": "Publish the split",
+      "campaignId": "9463c1a82e08eb2bd61041311cd24b2bf1fa27f61191aa1e628fec0d84fc29e3",
+      "txHash": "55439c4712cc3166edcbc087f39b5483be045eb043718709cdc9730ed486215e"
+    },
+    {
+      "kind": "claim",
+      "label": "Claim a reward",
+      "campaignId": "9463c1a82e08eb2bd61041311cd24b2bf1fa27f61191aa1e628fec0d84fc29e3",
+      "txHash": "404aa5910621a72248d0b371ddd8076aac17d5a6454f540914a00902e3c0a312"
+    },
+    {
+      "kind": "dispute",
+      "label": "Open a dispute",
+      "campaignId": "9463c1a82e08eb2bd61041311cd24b2bf1fa27f61191aa1e628fec0d84fc29e3",
+      "txHash": "41833401624f0bcde1cca8e0f221523af4281c9cf6922c04817ed1aa0e4679e4"
+    },
+    {
+      "kind": "refund",
+      "label": "Refund 16 shards in one transaction",
+      "campaignId": "a6c9a48289399063a37ca7a881468a27c15ac44fa22503fb342a66b59e1b80c3",
+      "txHash": "3ad07e406d7243f807a561a18271017c6f974dcd3163773a3728508df9094105",
+      "shards": 16
+    }
   ]
 }

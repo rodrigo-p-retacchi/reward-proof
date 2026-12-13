@@ -52,6 +52,8 @@ function createLazyClient(): CampaignClient {
     publishRoot: ids => ready().then(c => c.publishRoot!(ids)),
     confirmPublish: (hash, update) => ready().then(c => c.confirmPublish!(hash, update)),
     confirmClaim: (hash, update) => ready().then(c => c.confirmClaim!(hash, update)),
+    createCampaign: (input) => ready().then((c) => c.createCampaign!(input)),
+    loadSeedDeployment: () => ready().then((c) => c.loadSeedDeployment!()),
     claim: () => ready().then((c) => c.claim()),
     veto: () => ready().then((c) => c.veto()),
     refund: () => ready().then((c) => c.refund()),
@@ -60,7 +62,7 @@ function createLazyClient(): CampaignClient {
 
 const app = document.querySelector<HTMLElement>("#app")!;
 if (new URLSearchParams(location.search).get("mode") === "scenarios") {
-  void import("./scenarios.js").then(({mountScenarios}) => mountScenarios(app));
+  void import("./scenarios.js").then(({ mountScenarios }) => mountScenarios(app, { client: createLazyClient() }));
 } else {
   mountDashboard(app, { client: createLazyClient(), now: Date.now });
   const link = document.createElement("a");

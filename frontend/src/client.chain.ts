@@ -4,6 +4,7 @@ import {
   attributeBreakdown,
   bitmapIsSet,
   CampaignContract,
+  chainTime,
   decodeDatum,
   fetchLpEvents,
   claimable,
@@ -16,9 +17,12 @@ import {
   quorumScript,
   submitOnce,
 } from "reward-proof-off-chain";
-import type { ActivityRow, BreakdownRow, Campaign, CampaignClient, ClaimEvidence, Operator, Overview, Reward, RootCheck, TxStage } from "./client.js";
+import type { ActivityRow, BreakdownRow, Campaign, CampaignClient, ClaimEvidence, CreateCampaignInput, CreateCampaignResult, Operator, Overview, Reward, RootCheck, TxStage } from "./client.js";
 import { waitForClaim } from "./confirmation.js";
 import { checkClaim, type ChainBlock, type ChainTx } from "./claim-check.js";
+import { validateDeployParties } from "./deploy-review.js";
+import { discoverCampaignsFromChain, mergeCampaignChoices, type DiscoveredCampaign } from "./discovery.js";
+import { buildDeployCommand, loadPendingDeploys, pruneIndexedDeploys, savePendingDeploy, type PendingDeploy } from "./pending-deploy.js";
 import { addressOf, describeStep, rewardRows } from "./overview.js";
 import { loadDeployment, selectCampaignEntry, type AttributionManifest, type PreprodDeployment, type QuorumInfo } from "./deployment.js";
 import { witnessSignersFromTxCbor } from "./tx-signers.js";
@@ -191,6 +195,7 @@ export class ChainCampaignClient implements CampaignClient {
   private readonly attributions = new Map<string, Promise<ResolvedAttribution>>();
   private viewer: Promise<{ deployment: PreprodDeployment; contract: CampaignContract }> | null = null;
   private manifest: Promise<PreprodDeployment> | null = null;
+  private discovered: Promise<DiscoveredCampaign[]> | null = null;
   private readonly steps = new Map<string, ActivityStep>();
   private readonly approvers = new Map<string, string[]>();
   private readonly histories = new Map<string, { ref: string; rows: ActivityRow[] }>();
@@ -263,52 +268,135 @@ export class ChainCampaignClient implements CampaignClient {
     return { utxo, datum: decodeDatum(row.inline_datum) };
   }
 
+  async loadSeedDeployment(): Promise<PreprodDeployment> {
+    return this.deployment();
+  }
+
+  private discoveredCampaigns(contract: CampaignContract, force = false): Promise<DiscoveredCampaign[]> {
+    if (force) this.discovered = null;
+    this.discovered ??= discoverCampaignsFromChain(
+      this.provider,
+      contract.scripts.address,
+      contract.scripts.policyId,
+    ).catch(() => {
+      this.discovered = null;
+      return [];
+    });
+    return this.discovered;
+  }
+
+  private resolveTarget(baseDeployment: PreprodDeployment, pending: PendingDeploy[]): {
+    campaignId: string;
+    deployment: PreprodDeployment;
+    hasAttribution: boolean;
+  } {
+    const requested = this.selectedCampaignId?.trim() || null;
+    if (!requested) {
+      return { campaignId: baseDeployment.campaignId, deployment: baseDeployment, hasAttribution: true };
+    }
+    const seedMatch = selectCampaignEntry(baseDeployment, requested);
+    if (seedMatch.campaignId.toLowerCase() === requested.toLowerCase()) {
+      return { campaignId: seedMatch.campaignId, deployment: seedMatch, hasAttribution: true };
+    }
+    const pendingMatch = pending.find((p) => p.campaignId.toLowerCase() === requested.toLowerCase());
+    if (pendingMatch) {
+      return {
+        campaignId: pendingMatch.campaignId,
+        deployment: {
+          ...baseDeployment,
+          campaignId: pendingMatch.campaignId,
+          attribution: {
+            lpUnit: pendingMatch.lpUnit,
+            fromSlot: pendingMatch.fromSlot,
+            toSlot: pendingMatch.toSlot,
+            budget: BigInt(pendingMatch.budget),
+            attributionVersion: pendingMatch.attributionVersion,
+          },
+          ...(pendingMatch.quorum ? { quorum: pendingMatch.quorum } : {}),
+        },
+        hasAttribution: true,
+      };
+    }
+    if (/^[0-9a-f]{64}$/i.test(requested)) {
+      return {
+        campaignId: requested.toLowerCase(),
+        deployment: { ...baseDeployment, campaignId: requested.toLowerCase() },
+        hasAttribution: false,
+      };
+    }
+    return { campaignId: baseDeployment.campaignId, deployment: baseDeployment, hasAttribution: true };
+  }
+
   async getOverview(onCampaign?: (campaign: Campaign) => void): Promise<Overview> {
     const base = this.session ?? (await this.reader());
-    const deployment = selectCampaignEntry(base.deployment, this.selectedCampaignId);
-    const currentOutput = this.campaignOutput(base.contract, deployment.campaignId).then(found => {
-      if (found) onCampaign?.(toCampaign(deployment.campaignId, found.datum, found.utxo));
+    const pendingBefore = loadPendingDeploys();
+    const { campaignId, deployment, hasAttribution } = this.resolveTarget(base.deployment, pendingBefore);
+    const currentOutput = this.campaignOutput(base.contract, campaignId).then((found) => {
+      if (found) onCampaign?.(toCampaign(campaignId, found.datum, found.utxo));
       return found;
     });
-    const cachedHistory = this.histories.get(deployment.campaignId);
+    const discoveryPromise = this.discoveredCampaigns(base.contract, pendingBefore.length > 0);
+    const cachedHistory = this.histories.get(campaignId);
     let found: { utxo: UTxO; datum: CampaignDatum } | undefined;
-    let attribution: ResolvedAttribution;
+    let attribution: ResolvedAttribution | null;
     let activity: ActivityRow[];
+    let discovered: DiscoveredCampaign[];
     let historyStatus: Overview["historyStatus"] = "complete";
-    const unavailable = () => { historyStatus = "unavailable"; return { rows: [], complete: false }; };
+    const unavailable = () => {
+      historyStatus = "unavailable";
+      return { rows: [], complete: false };
+    };
+    const attributionPromise = hasAttribution ? this.resolved(deployment) : Promise.resolve(null);
     if (cachedHistory) {
-      [found, attribution] = await Promise.all([
+      [found, attribution, discovered] = await Promise.all([
         currentOutput,
-        this.resolved(deployment),
+        attributionPromise,
+        discoveryPromise,
       ]);
-      if (!found) throw new Error(`Campaign ${deployment.campaignId} was not found on preprod.`);
+      const remainingPending = pruneIndexedDeploys(new Set(discovered.map((c) => c.campaignId)));
+      if (!found) {
+        const pendingMatch = remainingPending.find((p) => p.campaignId.toLowerCase() === campaignId.toLowerCase());
+        if (pendingMatch) {
+          throw new Error(`Waiting for confirmation… Transaction ${pendingMatch.txHash} is not indexed on preprod yet.`);
+        }
+        throw new Error(`Campaign ${campaignId} was not found on preprod.`);
+      }
       const ref = `${found.utxo.input.txHash}#${found.utxo.input.outputIndex}`;
       if (cachedHistory.ref === ref) activity = cachedHistory.rows;
       else {
-        const result = await this.activity(base.contract, deployment.campaignId, found.utxo, deployment.quorum?.signers).catch(unavailable);
+        const result = await this.activity(base.contract, campaignId, found.utxo, deployment.quorum?.signers).catch(unavailable);
         activity = result.rows;
         if (!result.complete && activity.length) historyStatus = "partial";
       }
     } else {
       let fetched: { rows: ActivityRow[]; complete: boolean };
-      [found, attribution, fetched] = await Promise.all([
+      [found, attribution, fetched, discovered] = await Promise.all([
         currentOutput,
-        this.resolved(deployment),
-        this.activity(base.contract, deployment.campaignId, undefined, deployment.quorum?.signers).catch(unavailable),
+        attributionPromise,
+        this.activity(base.contract, campaignId, undefined, deployment.quorum?.signers).catch(unavailable),
+        discoveryPromise,
       ]);
-      if (!found) throw new Error(`Campaign ${deployment.campaignId} was not found on preprod.`);
+      const remainingPending = pruneIndexedDeploys(new Set(discovered.map((c) => c.campaignId)));
+      if (!found) {
+        const pendingMatch = remainingPending.find((p) => p.campaignId.toLowerCase() === campaignId.toLowerCase());
+        if (pendingMatch) {
+          throw new Error(`Waiting for confirmation… Transaction ${pendingMatch.txHash} is not indexed on preprod yet.`);
+        }
+        throw new Error(`Campaign ${campaignId} was not found on preprod.`);
+      }
       activity = fetched.rows;
       if (activity.length && (!fetched.complete || activity.at(-1)?.txHash !== found.utxo.input.txHash)) historyStatus = "partial";
       const ref = `${found.utxo.input.txHash}#${found.utxo.input.outputIndex}`;
       if (fetched.complete && activity.length > 0 && activity[activity.length - 1]!.txHash === found.utxo.input.txHash) {
-        this.histories.set(deployment.campaignId, { ref, rows: activity });
+        this.histories.set(campaignId, { ref, rows: activity });
       }
     }
+    const remainingPending = pruneIndexedDeploys(new Set(discovered.map((c) => c.campaignId)));
     const { utxo, datum } = found;
     const operator = operatorView(datum.operator, deployment.quorum);
-    const leaves = attributedLeaves(attribution);
-    const breakdown = breakdownRows(attribution, PREPROD_NETWORK_ID);
-    const version = attribution.attributionVersion ?? 1;
+    const leaves = attribution ? attributedLeaves(attribution) : [];
+    const breakdown = attribution ? breakdownRows(attribution, PREPROD_NETWORK_ID) : [];
+    const version = attribution?.attributionVersion ?? 1;
     const byKey = new Map(breakdown.map((row) => [`${row.pkh}:${row.skh}`, row]));
     const rewards = rewardRows(leaves, datum, PREPROD_NETWORK_ID).map((row) => {
       const meta = byKey.get(`${row.pkh}:${row.skh}`);
@@ -323,30 +411,104 @@ export class ChainCampaignClient implements CampaignClient {
         )
       : activity.map(({ signers: _s, ...row }) => row);
     const latestPublish = latestPublication(cleanActivity, utxo.input.txHash, datum.phase.kind === "proposed" ? datum.phase.root : null);
+    const campaigns = mergeCampaignChoices(base.deployment, discovered, remainingPending);
     return {
-      campaign: toCampaign(deployment.campaignId, datum, utxo),
+      campaign: toCampaign(campaignId, datum, utxo),
       operator: latestPublish ? { ...operator, publishTx: latestPublish.txHash, ...(latestPublish.signers ? { approvedBy: latestPublish.signers } : {}) } : operator,
       total: datum.phase.kind === "proposed" ? datum.phase.totalAmount : null,
       rewards,
       historyStatus,
       activity: cleanActivity,
       outputRef: `${utxo.input.txHash}#${utxo.input.outputIndex}`,
-      campaignUnit: base.contract.scripts.policyId + deployment.campaignId,
+      campaignUnit: base.contract.scripts.policyId + campaignId,
       contractAddress: base.contract.scripts.address,
-      attribution: {
-        lpUnit: attribution.lpUnit,
-        events: attribution.events.length,
-        eventHashes: attribution.events.map(event => event.txHash),
-        includeTransfers: attribution.includeTransfers ?? true,
-        fromSlot: attribution.fromSlot,
-        toSlot: attribution.toSlot,
-        version,
-        breakdown,
-      },
-      ...(deployment.campaigns && deployment.campaigns.length > 1
-        ? { campaigns: deployment.campaigns.map((c) => ({ id: c.campaignId, label: c.label })) }
-        : {}),
+      attribution: attribution
+        ? {
+            lpUnit: attribution.lpUnit,
+            events: attribution.events.length,
+            eventHashes: attribution.events.map((event) => event.txHash),
+            includeTransfers: attribution.includeTransfers ?? true,
+            fromSlot: attribution.fromSlot,
+            toSlot: attribution.toSlot,
+            version,
+            breakdown,
+          }
+        : null,
+      ...(campaigns.length > 1 ? { campaigns } : {}),
+      ...(remainingPending.length > 0 ? { pendingDeploys: remainingPending } : {}),
     };
+  }
+
+  async createCampaign(input: CreateCampaignInput): Promise<CreateCampaignResult> {
+    const session = this.session;
+    if (!session) throw new Error("Connect a preprod wallet first.");
+    const check = validateDeployParties({
+      sponsorKey: session.identity.pkh,
+      operatorMode: input.operatorMode,
+      operatorKey: input.operatorKey ?? "",
+      quorumSigners: input.quorum?.signers ?? [],
+      quorumThreshold: input.quorum?.threshold ?? 0,
+      budgetLovelace: input.budget,
+      disputeSec: input.disputeSec,
+      durationSec: input.durationSec,
+      maxVetoes: input.maxVetoes,
+      attributionVersion: input.attributionVersion,
+    });
+    if (!check.canSign) {
+      throw new Error(check.errors[0] ?? "Invalid campaign parameters.");
+    }
+    this.onStage?.("reading");
+    this.onProgress?.("Reading chain time and Settings UTxO…");
+    const now = await chainTime(this.provider);
+    const operator: CampaignDatum["operator"] =
+      input.operatorMode === "quorum"
+        ? quorumScript(input.quorum!, NETWORK).credential
+        : { kind: "key", hash: input.operatorKey!.trim().toLowerCase() };
+    const { built, campaignId } = await session.contract.create({
+      budget: input.budget,
+      reserve: 12_000_000n,
+      disputeWindow: input.disputeSec * 1000,
+      minClaimWindow: 3_600_000,
+      claimDeadline: now + input.durationSec * 1000,
+      maxVetoes: input.maxVetoes,
+      operator,
+    });
+    const txHash = await this.submit(built);
+    const tipSlot = await this.provider
+      .get("blocks/latest")
+      .then((b: { slot?: number }) => Number(b.slot ?? session.deployment.attribution.toSlot))
+      .catch(() => session.deployment.attribution.toSlot);
+    const command = buildDeployCommand({
+      attributionVersion: input.attributionVersion,
+      budget: input.budget,
+      disputeSec: input.disputeSec,
+      durationSec: input.durationSec,
+      maxVetoes: input.maxVetoes,
+      label: input.label,
+      useQuorum: input.operatorMode === "quorum",
+      lpUnit: session.deployment.attribution.lpUnit,
+      fromSlot: 0,
+      toSlot: tipSlot,
+    });
+    const pending: PendingDeploy = {
+      campaignId,
+      txHash,
+      label: input.label,
+      budget: input.budget.toString(),
+      disputeSec: input.disputeSec,
+      durationSec: input.durationSec,
+      maxVetoes: input.maxVetoes,
+      attributionVersion: input.attributionVersion,
+      lpUnit: session.deployment.attribution.lpUnit,
+      fromSlot: 0,
+      toSlot: tipSlot,
+      ...(input.quorum ? { quorum: input.quorum } : {}),
+      command,
+      createdAt: Date.now(),
+    };
+    savePendingDeploy(pending);
+    this.discovered = null;
+    return { campaignId, txHash, command, pending };
   }
 
   async getMyReward(): Promise<Reward> {

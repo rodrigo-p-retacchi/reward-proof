@@ -1,4 +1,7 @@
 import "./lab.css";
+import type { CampaignClient } from "./client.js";
+import { createDeployReviewDialog } from "./deploy-review.js";
+import { loadDeployment } from "./deployment.js";
 import { restoreScenario, scenarioHash } from "./scenario-url.js";
 import { timeline } from "./scenario-timeline.js";
 import { builder } from "./scenario-builder.js";
@@ -21,18 +24,24 @@ type LabCampaign = {
 const PRESET_ORDER = Object.keys(presets) as Preset[];
 export const LAB_BANNER = "Simulation. Nothing here touches the chain.";
 
-export function mountScenarios(app: HTMLElement) {
+export type ScenariosOptions = {
+  client?: CampaignClient;
+};
+
+export function mountScenarios(app: HTMLElement, options: ScenariosOptions = {}) {
   document.body.classList.add("lab-mode");
 
   // Top: banner, title and the simulated campaign controls.
   const campaignSelect = el("select", { className: "campaign-select lab-select", ariaLabel: "Simulated campaign" });
   const newCampaignButton = el("button", { type: "button", className: "btn secondary small", textContent: "New campaign" });
   const share = el("button", { type: "button", className: "btn secondary small", textContent: "Copy scenario link" });
+  const deployButton = el("button", { type: "button", className: "btn small", textContent: "Deploy to preprod" });
   const campaignBar = el("div", { className: "campaign-bar lab-bar" }, [
     el("span", { className: "label", textContent: "Simulated campaign" }),
     campaignSelect,
     newCampaignButton,
     share,
+    ...(options.client?.createCampaign ? [deployButton] : []),
   ]);
 
   // Left: presets. Center: the story. Right: the result.
@@ -206,6 +215,30 @@ export function mountScenarios(app: HTMLElement) {
     campaigns.push({ id: `lab-${num}`, label: `Simulated campaign ${num}`, preset, model: example(preset), step: 0 });
     currentIndex = campaigns.length - 1;
     setup(true);
+  });
+
+  let deployDialog: HTMLDialogElement | null = null;
+  deployButton.addEventListener("click", async () => {
+    const client = options.client;
+    if (!client?.createCampaign) return;
+    deployButton.disabled = true;
+    try {
+      const deployment = client.loadSeedDeployment ? await client.loadSeedDeployment() : await loadDeployment();
+      const current = activeCampaign();
+      deployDialog?.remove();
+      deployDialog = createDeployReviewDialog({
+        client,
+        deployment,
+        scenario: current.model,
+        label: `v2 · ${titles[current.preset]}`,
+      });
+      app.append(deployDialog);
+      deployDialog.showModal();
+    } catch {
+      // Deployment load failure leaves the lab untouched.
+    } finally {
+      deployButton.disabled = false;
+    }
   });
 
   setup();

@@ -1,3 +1,6 @@
+import type { PreprodDeployment, QuorumInfo } from "./deployment.js";
+import type { PendingDeploy } from "./pending-deploy.js";
+
 export type Phase = "funded" | "proposed" | "vetoed";
 
 export type Campaign = {
@@ -51,7 +54,26 @@ export type BreakdownRow = {
   slotsHeld?: bigint;
 };
 
-export type CampaignChoice = { id: string; label: string };
+export type CampaignChoice = { id: string; label: string; pending?: boolean; txHash?: string };
+
+export type CreateCampaignInput = {
+  label: string;
+  budget: bigint;
+  disputeSec: number;
+  durationSec: number;
+  maxVetoes: number;
+  attributionVersion: 1 | 2;
+  operatorMode: "quorum" | "key";
+  operatorKey?: string;
+  quorum?: QuorumInfo;
+};
+
+export type CreateCampaignResult = {
+  campaignId: string;
+  txHash: string;
+  command: string;
+  pending: PendingDeploy;
+};
 
 export type Overview = {
   outputRef?: string;
@@ -74,6 +96,7 @@ export type Overview = {
     breakdown?: BreakdownRow[];
   } | null;
   campaigns?: CampaignChoice[];
+  pendingDeploys?: PendingDeploy[];
 };
 
 export type RootCheck = {
@@ -123,6 +146,8 @@ export interface CampaignClient {
   publishRoot?(cosigners: string[]): Promise<string>;
   confirmPublish?(hash: string, update: (n: number, blockTime?: number) => void): Promise<void>;
   confirmClaim?(hash: string, update: (n: number, blockTime?: number) => void): Promise<void>;
+  createCampaign?(input: CreateCampaignInput): Promise<CreateCampaignResult>;
+  loadSeedDeployment?(): Promise<PreprodDeployment>;
   claim(): Promise<string>;
   veto(): Promise<string>;
   refund(): Promise<string>;

@@ -43,6 +43,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     el("span", { className: "label", textContent: "Campaign" }),
     campaignSelect,
   ]);
+  const pendingBanner = el("section", { className: "card pending-banner", hidden: true, ariaLive: "polite" });
   const defaultLead =
     "Rewards calculated from on-chain liquidity history. Check the math directly from the blockchain before claiming.";
   const lead = el("p", { className: "lead", textContent: defaultLead });
@@ -184,6 +185,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
         loadError,
       ]),
       campaignBar,
+      pendingBanner,
       el("section", { className: "panel stats" }, [
         el("div", { className: "stats-phase" }, [stepsList, phaseProgress]),
         el("div", { className: "stats-amount" }, [
@@ -752,6 +754,27 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
       if (selectedId !== null || initialUrlCampaign !== null) {
         syncCampaignUrl(overview.campaign.id);
       }
+    }
+
+    const pendingList = overview.pendingDeploys ?? [];
+    pendingBanner.hidden = pendingList.length === 0;
+    if (pendingList.length > 0) {
+      pendingBanner.replaceChildren(
+        ...pendingList.map((item) =>
+          el("div", { className: "pending-deploy-item" }, [
+            el("div", { className: "pending-deploy-head" }, [
+              el("strong", { textContent: item.label }),
+              el("span", { className: "pill warning", textContent: "Waiting for confirmation…" }),
+              link(shorten(item.txHash, 10, 8), explorerTxUrl(item.txHash), "hash"),
+            ]),
+            el("div", { className: "pending-deploy-cmd" }, [
+              el("span", { className: "label", textContent: "Record in the repo:" }),
+              el("code", { className: "deploy-cmd mono", textContent: item.command }),
+              copyButton(item.command, "Copy command"),
+            ]),
+          ]),
+        ),
+      );
     }
 
     contractLink.href = overview.outputRef ? explorerTxUrl(overview.outputRef.split("#")[0]!) : explorerAddressUrl(overview.contractAddress);

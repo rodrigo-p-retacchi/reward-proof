@@ -626,7 +626,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
                 el("td", { className: "num mono" }, [
                   el("div", { className: "lp-time-cell" }, [
                     el("span", { textContent: formatBigInt(weight) }),
-                    el("span", { className: "lp-bar" }, [barSpan]),
+                    el("span", { className: "lp-bar", role: "img", ariaLabel: `${formatShare(weight, totalWeight)} of eligible LP × time` }, [barSpan]),
                   ]),
                 ]),
               ]

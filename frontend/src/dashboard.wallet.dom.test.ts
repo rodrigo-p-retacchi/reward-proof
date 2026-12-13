@@ -208,6 +208,7 @@ describe("wallet restore and connect resilience", () => {
     expect(world.host.textContent).toContain("LP × time");
     expect(world.host.querySelectorAll(".lp-bar").length).toBeGreaterThan(0);
     expect(world.host.textContent).toContain("How the split was computed");
+    expect(world.host.querySelector(".lp-bar")?.getAttribute("aria-label")).toContain("eligible LP × time");
     expect(world.host.textContent).toContain("60,000");
     expect(world.host.textContent).toContain("100 of 100 slots");
     dash.stop();

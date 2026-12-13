@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { requiredSignersFromTxCbor } from "./tx-signers.js";
+import { requiredSignersFromTxCbor, witnessSignersFromTxCbor } from "./tx-signers.js";
 
 const SIGNER_1 = "a24cdb1b05a9da1d68456287adeec933316a853928212334899bfa44";
 const SIGNER_2 = "136ef10b19192c0499a3e507309a54f236ceefd12ee3a491e5161964";
@@ -25,4 +25,10 @@ describe("requiredSignersFromTxCbor", () => {
     expect(requiredSignersFromTxCbor("not-hex")).toEqual([]);
     expect(requiredSignersFromTxCbor("84a10e")).toEqual([]);
   });
+});
+
+it("distinguishes witness keys from required signers", () => {
+  expect(witnessSignersFromTxCbor(encodeMinimalTx([SIGNER_1]))).toEqual([]);
+  const cbor = "84a0a100d9010281825820" + "00".repeat(32) + "5840" + "00".repeat(64) + "f5f6";
+  expect(witnessSignersFromTxCbor(cbor)).toHaveLength(1);
 });

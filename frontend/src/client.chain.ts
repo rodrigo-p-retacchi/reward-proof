@@ -21,7 +21,7 @@ import { waitForClaim } from "./confirmation.js";
 import { checkClaim, type ChainBlock, type ChainTx } from "./claim-check.js";
 import { addressOf, describeStep, rewardRows } from "./overview.js";
 import { loadDeployment, selectCampaignEntry, type AttributionManifest, type PreprodDeployment, type QuorumInfo } from "./deployment.js";
-import { requiredSignersFromTxCbor } from "./tx-signers.js";
+import { witnessSignersFromTxCbor } from "./tx-signers.js";
 import { walletDisplayName } from "./wallet.js";
 
 const NETWORK = "preprod";
@@ -532,16 +532,17 @@ export class ChainCampaignClient implements CampaignClient {
     if (known) return known;
     let raw: { cbor?: string };
     try {
-      raw = await this.provider.get(`txs/${txHash}/cbor`);
+      raw = await this.reads.get(`txs/${txHash}/cbor`);
     } catch {
       return null;
     }
     let found: string[];
     try {
-      found = raw.cbor ? requiredSignersFromTxCbor(raw.cbor) : [];
+      found = raw.cbor ? witnessSignersFromTxCbor(raw.cbor) : [];
     } catch {
       found = [];
     }
+    if (!found.length) return null;
     this.approvers.set(txHash, found);
     return found;
   }

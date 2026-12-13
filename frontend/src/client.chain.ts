@@ -238,6 +238,7 @@ export class ChainCampaignClient implements CampaignClient {
   private viewer: Promise<{ deployment: PreprodDeployment; contract: CampaignContract; sharded: ShardedCampaignContract }> | null = null;
   private manifest: Promise<PreprodDeployment> | null = null;
   private discovered: Promise<DiscoveredCampaign[]> | null = null;
+  private readonly unknownTerms = new Set<string>();
   private readonly steps = new Map<string, ActivityStep>();
   private readonly approvers = new Map<string, string[]>();
   private readonly histories = new Map<string, { ref: string; rows: ActivityRow[] }>();
@@ -375,6 +376,8 @@ export class ChainCampaignClient implements CampaignClient {
       };
     }
     if (/^[0-9a-f]{64}$/i.test(requested)) {
+      // Not in the deployment file and not created here: its reward terms must come from the chain.
+      this.unknownTerms.add(requested.toLowerCase());
       return {
         campaignId: requested.toLowerCase(),
         deployment: { ...baseDeployment, campaignId: requested.toLowerCase() },
@@ -407,7 +410,11 @@ export class ChainCampaignClient implements CampaignClient {
       historyStatus = "unavailable";
       return { rows: [], complete: false };
     };
-    const attributionPromise = hasAttribution ? this.resolved(deployment) : Promise.resolve(null);
+    const attributionPromise = hasAttribution
+      ? this.resolved(deployment)
+      : this.unknownTerms.has(campaignId.toLowerCase())
+        ? this.resolved(deployment).catch(() => null)
+        : Promise.resolve(null);
     const shardedFound = await shardedCheck;
     if (shardedFound) {
       [attribution, discovered] = await Promise.all([attributionPromise, discoveryPromise]);
@@ -1171,11 +1178,34 @@ export class ChainCampaignClient implements CampaignClient {
     return found;
   }
 
+  /**
+   * Reward terms of a campaign that only the chain knows about: its budget and the slot it was
+   * created at, which closes the LP window. Using another campaign's terms would publish a split
+   * that does not match this campaign's funds.
+   */
+  private async chainTerms(deployment: PreprodDeployment): Promise<PreprodDeployment> {
+    const base = this.session ?? (await this.reader());
+    const found = await base.sharded.fetchCampaign(deployment.campaignId);
+    if (!found) throw new Error("This campaign's reward terms could not be read from preprod.");
+    const cfg = found.config.state;
+    const budget =
+      cfg.phase.kind === "proposed" ? cfg.phase.totalAmount : found.shards.reduce((sum, shard) => sum + shardClaimable(cfg, shard.state, shard.utxo), 0n);
+    const unit = `${base.sharded.scripts.policyId}${deployment.campaignId}`;
+    const [created] = (await this.provider.get(`assets/${unit}/history?order=asc&count=1`)) as { tx_hash: string }[];
+    if (!created) throw new Error("This campaign's creation could not be found on preprod.");
+    const { slot } = (await this.provider.get(`txs/${created.tx_hash}`)) as { slot: number };
+    return {
+      ...deployment,
+      attribution: { ...deployment.attribution, budget, fromSlot: 0, toSlot: slot, attributionVersion: 2 },
+    };
+  }
+
   private resolved(deployment: PreprodDeployment): Promise<ResolvedAttribution> {
     const key = deployment.campaignId;
     let pending = this.attributions.get(key);
     if (!pending) {
-      pending = resolveAttribution(deployment.attribution, this.reads as BlockfrostProvider).catch((error: unknown) => {
+      const terms = this.unknownTerms.has(key.toLowerCase()) ? this.chainTerms(deployment) : Promise.resolve(deployment);
+      pending = terms.then((target) => resolveAttribution(target.attribution, this.reads as BlockfrostProvider)).catch((error: unknown) => {
         this.attributions.delete(key);
         throw error;
       });

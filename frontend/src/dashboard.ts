@@ -267,18 +267,24 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     claimInput.value = txHash;
   }
 
+  let generation = 0;
+  let selectedId: string | null = null;
   let loading: Promise<void> | null = null;
 
   function loadOverview(fresh = false): Promise<void> {
     if (fresh && loading) return loading.then(() => loadOverview());
+    const requestGeneration = generation;
     loading ??= (async () => {
       try {
-        state.overview = await client.getOverview();
+        const next = await client.getOverview();
+        if (generation !== requestGeneration || (selectedId && next.campaign.id !== selectedId)) return;
+        state.overview = next;
         state.loadError = null;
       } catch (error) {
+        if (generation !== requestGeneration) return;
         state.loadError = readableError(error);
       } finally {
-        loading = null;
+        if (generation === requestGeneration) loading = null;
       }
       renderData();
       renderLive();
@@ -545,8 +551,14 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
   }
 
   campaignSelect.addEventListener("change", () => {
-    if (!client.selectCampaign) return;
-    client.selectCampaign(campaignSelect.value);
+    if (!client.selectCampaign || state.busy) return;
+    generation++;
+    selectedId = campaignSelect.value;
+    loading = null;
+    state.overview = null;
+    state.loadError = null;
+    client.selectCampaign(selectedId);
+    render();
     for (const box of [verifyResult, claimCheckResult, mineResult, sponsorResult]) {
       box.className = "result";
       box.replaceChildren();
@@ -747,7 +759,18 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     claimCheckButton.disabled = busy || overview === null;
     verifyHero.disabled = busy || overview?.campaign.root == null;
 
+    campaignSelect.disabled = busy;
     if (!overview) {
+      statusPill.textContent = state.loadError ? "Campaign unavailable" : "Loading campaign…";
+      bigNumber.className = "big skeleton";
+      bigNumber.textContent = "…";
+      lead.textContent = defaultLead;
+      for (const node of [disputeValue, deadlineValue, operatorValue]) node.textContent = "…";
+      for (const node of [subLine, progressLine, disputeNote, deadlineNote, operatorNote, operatorSigners, rewardsBody, rewardsNote, activityList]) node.replaceChildren();
+      computedCard.hidden = true;
+      barFill.style.width = "0%";
+      contractLink.removeAttribute("href");
+      for (const step of stepsList.children) step.className = "step";
       claimButton.hidden = true;
       sponsorCard.hidden = true;
       mineBody.replaceChildren(el("p", { className: "hint", textContent: "Loading…" }));
@@ -848,6 +871,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     applyAvailability(refundButton, refundHint, canRefund(campaign, now));
   }
 
+  render();
   if (options.walletId) connect(options.walletId);
   else void loadOverview().then(restoreWallet);
   const page = app.ownerDocument;

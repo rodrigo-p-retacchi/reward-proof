@@ -34,6 +34,15 @@ afterEach(() => {
 });
 
 describe("wallet restore and connect resilience", () => {
+  it("gates campaign actions before the first overview resolves", () => {
+    const world = buildWorld("proposed", "holder", SHAPES[0]!, TIMES[1]!);
+    const dashboard = world.mount();
+    expect(world.host.querySelector<HTMLButtonElement>(".hero button")!.disabled).toBe(true);
+    expect(world.host.querySelector(".hero a")!.hasAttribute("href")).toBe(false);
+    expect(world.host.querySelector(".big.skeleton")).not.toBeNull();
+    dashboard.stop();
+  });
+
   it("forgets a saved wallet and skips connect when isEnabled is false", async () => {
     rememberWallet(localStorage, "lace");
     mockState.enabled = false;

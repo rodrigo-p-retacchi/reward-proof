@@ -11,7 +11,6 @@ export const LANDING_LEAD =
 
 export type LandingOptions = {
   loadDeployment: () => Promise<PreprodDeployment>;
-  testCount: number;
 };
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -171,7 +170,6 @@ export function mountLanding(app: HTMLElement, options: LandingOptions): void {
         shards ? figure(String(shards), "parallel claims per block", `The live campaign splits its budget into ${shards} shards, so ${shards} holders can claim in the same block.`) : null,
         quorum ? figure(`${quorum.threshold} of ${quorum.signers.length}`, "signers to publish a split", "The operator is a quorum: no single key can publish or change the split.") : null,
         timed ? figure("By time", "rewards weighted by how long LP was held", "Attribution version 2: LP held for longer earns more.") : null,
-        figure(String(options.testCount), "automated tests", "Test cases in the on-chain, off-chain and app suites, counted when this page was built. CI runs them on every push."),
       ].filter((node): node is HTMLElement => node !== null),
     );
   };

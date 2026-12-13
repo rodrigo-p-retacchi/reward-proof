@@ -74,7 +74,7 @@ function overviewLink(): HTMLAnchorElement {
 
 if (!opensApp(location.search)) {
   void Promise.all([import("./landing.js"), import("./deployment.js")]).then(([{ mountLanding }, { loadDeployment }]) =>
-    mountLanding(app, { loadDeployment: () => loadDeployment(), testCount: __TEST_COUNT__ }),
+    mountLanding(app, { loadDeployment: () => loadDeployment() }),
   );
 } else if (new URLSearchParams(location.search).get("mode") === "scenarios") {
   void import("./scenarios.js").then(({ mountScenarios }) => {

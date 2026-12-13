@@ -12,7 +12,7 @@ const real = parseDeployment(JSON.parse(readFileSync(DEPLOYMENT_FILE, "utf8")));
 async function mount(load: () => Promise<PreprodDeployment> = async () => real) {
   const app = document.createElement("div");
   document.body.replaceChildren(app);
-  mountLanding(app, { loadDeployment: load, testCount: 1234 });
+  mountLanding(app, { loadDeployment: load });
   await new Promise((resolve) => setTimeout(resolve, 0));
   return app;
 }
@@ -74,13 +74,12 @@ describe("overview page", () => {
     expect(linkByText(app, "Open live campaign").getAttribute("href")).toBe(`./?campaign=${real.campaignId}`);
   });
 
-  it("shows the key numbers from the deployment and the build-time test count", async () => {
+  it("shows the key numbers from the deployment ", async () => {
     const app = await mount();
     const figures = [...app.querySelectorAll(".figure")].map((f) => f.textContent);
     expect(figures).toContain("parallel claims per block16");
     expect(figures).toContain("signers to publish a split2 of 3");
     expect(figures.some((f) => f!.startsWith("rewards weighted"))).toBe(true);
-    expect(figures).toContain("automated tests1234");
   });
 
   it("explains a missing deployment file and keeps the buttons working", async () => {

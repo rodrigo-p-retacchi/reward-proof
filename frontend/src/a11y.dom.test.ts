@@ -61,7 +61,7 @@ describe("keyboard and labels", () => {
     const deployment = parseDeployment(JSON.parse(readFileSync(resolve(process.cwd(), "../deployments/preprod.json"), "utf8")));
     const app = document.createElement("div");
     document.body.append(app);
-    mountLanding(app, { loadDeployment: async () => deployment, testCount: 1 });
+    mountLanding(app, { loadDeployment: async () => deployment });
     await settle(2);
     expectNamedControls(app);
   });

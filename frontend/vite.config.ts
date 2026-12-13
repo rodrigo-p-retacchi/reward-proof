@@ -3,8 +3,6 @@ import { fileURLToPath } from "node:url";
 import { defineConfig, type ProxyOptions } from "vite";
 import { nodePolyfills } from "vite-plugin-node-polyfills";
 
-import { countTests } from "./src/test-count.js";
-
 function blockfrostProjectId(): string | undefined {
   const fromProcess = process.env.BLOCKFROST_PROJECT_ID?.trim();
   if (fromProcess) return fromProcess;
@@ -39,7 +37,6 @@ const shims = (name: string) => fileURLToPath(new URL(`./node_modules/vite-plugi
 
 export default defineConfig({
   plugins: [nodePolyfills()],
-  define: { __TEST_COUNT__: JSON.stringify(countTests(fileURLToPath(new URL("..", import.meta.url)))) },
   resolve: {
     dedupe: ["@meshsdk/core", "@meshsdk/transaction", "@meshsdk/core-cst", "@meshsdk/common"],
     alias: {

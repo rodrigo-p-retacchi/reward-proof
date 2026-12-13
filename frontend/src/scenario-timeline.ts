@@ -2,7 +2,7 @@ import { bitmapIsSet } from "reward-proof-off-chain";
 import { el } from "./dom.js";
 import { ada, lovelaceTip } from "./lab-format.js";
 import { flash, reveal } from "./lab-flash.js";
-import { PLAIN_RULES, type Step, type StepChange } from "./scenario-presets.js";
+import { PLAIN_RULES, RULE_SOURCE, type Step, type StepChange } from "./scenario-presets.js";
 
 const MAX_DOTS = 20;
 
@@ -48,8 +48,7 @@ export function timeline(steps: Step[], initial = 0, moved = (_index: number) =>
   const dotsLabel = el("span", { className: "label" });
   const dotsRow = el("div", { className: "claim-dots-row" }, [dotsLabel, dots]);
   const rule = el("p", { className: "step-rule" });
-  const exactRule = el("code", { className: "step-exact-rule" });
-  const exact = el("details", { className: "step-exact" }, [el("summary", { textContent: "Exact rule in the contract" }), exactRule]);
+  const exact = el("a", { className: "step-exact", target: "_blank", rel: "noopener noreferrer", textContent: "See this check in the contract" });
   const card = el("div", { className: "step-card", ariaLive: "polite" }, [counter, sentence, changeList, dotsRow, rule, exact]);
   const list = el("ol", { className: "step-list" });
   const items = steps.map((step, i) => {
@@ -135,8 +134,9 @@ export function timeline(steps: Step[], initial = 0, moved = (_index: number) =>
       ...(remedy ? [el("span", { className: "step-remedy", textContent: remedy })] : []),
     );
 
-    exact.hidden = !plain;
-    exactRule.textContent = plain ? step.rule! : "";
+    const source = step.rule ? RULE_SOURCE[step.rule] : undefined;
+    exact.hidden = !source;
+    if (source) exact.href = source;
 
     items.forEach((item, i) => {
       item.className = i === index ? "current" : i < index ? "done" : "";

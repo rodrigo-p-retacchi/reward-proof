@@ -568,6 +568,8 @@ export function createDeployReviewDialog(options: DeployReviewOptions): HTMLDial
           }),
         ]),
       );
+      // The success box sits below the form; bring it into view so the result is where the user looks.
+      resultBox.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
       options.onDeployed?.(deployed);
     } catch (error) {
       lockForm(false);

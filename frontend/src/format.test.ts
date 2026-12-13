@@ -73,3 +73,9 @@ describe("offline", () => {
     expect(readableError(new TypeError(message))).toBe("Could not reach the network, so nothing was sent. Check your connection and try again.");
   });
 });
+
+describe("deadline too early", () => {
+  it("explains the builder's deadline check in plain words", () => {
+    expect(readableError(new Error("claimDeadline must be at least 1797181768000"))).toMatch(/too short.*longer/);
+  });
+});

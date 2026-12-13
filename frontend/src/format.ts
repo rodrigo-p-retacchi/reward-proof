@@ -64,6 +64,9 @@ function ledgerMessage(text: string): string | null {
 export function readableError(error: unknown): string {
   const text = rawError(error);
   if (text === null) return "Something went wrong. Try again.";
+  if (/^claimDeadline must be at least \d+$/.test(text.trim())) {
+    return "The campaign is too short to fit every dispute round and the claim window. Make the duration a few minutes longer and try again.";
+  }
   return ledgerMessage(text) ?? providerMessage(text) ?? offlineMessage(text) ?? text;
 }
 

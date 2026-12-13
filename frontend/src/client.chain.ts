@@ -626,7 +626,6 @@ export class ChainCampaignClient implements CampaignClient {
     }
     this.onStage?.("reading");
     this.onProgress?.("Reading chain time and Settings UTxO…");
-    const now = await withTimeout(chainTime(this.provider), 20_000, "The network did not answer. Check your connection and try again.");
     const operator: CampaignDatum["operator"] =
       input.operatorMode === "quorum"
         ? quorumScript(input.quorum!, NETWORK).credential
@@ -650,6 +649,8 @@ export class ChainCampaignClient implements CampaignClient {
       ),
     );
     if (leaves.length === 0) throw new Error("Nobody held the LP token yet, so there is no one to reward.");
+    // Read the time only now: the split above can take a minute, and the deadline counts from here.
+    const now = await withTimeout(chainTime(this.provider), 20_000, "The network did not answer. Check your connection and try again.");
     const { built, campaignId } = await session.sharded.create({
       budget: input.budget,
       leaves,

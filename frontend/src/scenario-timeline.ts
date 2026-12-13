@@ -1,28 +1,160 @@
-import {el} from "./dom.js";
-import type {Step} from "./scenario-presets.js";
+import { bitmapIsSet } from "reward-proof-off-chain";
+import { el } from "./dom.js";
+import { ada, lovelaceTip } from "./lab-format.js";
+import { flash, reveal } from "./lab-flash.js";
+import type { Step, StepChange } from "./scenario-presets.js";
 
-export function timeline(steps:Step[], initial=0, moved=(index:number)=>{}) {
-  let index=Math.max(0,Math.min(initial,steps.length-1));
-  let timer:ReturnType<typeof setInterval>|undefined;
-  const previous=el("button",{className:"btn secondary",textContent:"Back"});
-  const next=el("button",{className:"btn secondary",textContent:"Next"});
-  const play=el("button",{className:"btn",textContent:"Play"});
-  const current=el("div",{ariaLive:"polite"});
-  const panel=el("section",{className:"card"},[el("h2",{textContent:"Step through"}),previous,next,play,current]);
-  function stop(){clearInterval(timer);timer=undefined;play.textContent="Play";}
-  function show(){
-    const step=steps[index]!,before=steps[Math.max(0,index-1)]!;
-    previous.disabled=index===0;next.disabled=index===steps.length-1;play.disabled=next.disabled;
-    if(next.disabled)stop();
-    current.replaceChildren(el("h3",{textContent:`${index+1} / ${steps.length} · ${step.label}`}),
-      el("p",{textContent:`${step.passed ? "✓" : "✗"} ${step.reason}`}),
-      el("p",{textContent:`Campaign balance: ${before.balance} → ${step.balance} lovelace`}),
-      el("p",{className:"hash",textContent:`Claim bitmap: ${before.bitmap} → ${step.bitmap}`}));
+export type TimelineOptions = {
+  /** One name per leaf, in leaf order, to draw the claim bitmap as dots. */
+  leafNames?: string[];
+};
+
+function mark(step: Step): string {
+  if (step.checked === false) return "•";
+  return step.passed ? "✓" : "✗";
+}
+
+function changesFor(step: Step, before: Step, first: boolean): StepChange[] {
+  if (step.changes) return step.changes;
+  if (first || before.balance === step.balance) return [];
+  return [{ label: "Campaign balance", before: ada(before.balance), after: ada(step.balance) }];
+}
+
+function claimed(bitmap: string, index: number): boolean {
+  try {
+    return bitmapIsSet(bitmap, index);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The story of a scenario: a fixed step card (what happened, what changed,
+ * the claim bitmap and the contract rule) above a vertical list of every step.
+ * Moving between steps only updates these nodes in place.
+ */
+export function timeline(steps: Step[], initial = 0, moved = (_index: number) => {}, options: TimelineOptions = {}) {
+  let index = Math.max(0, Math.min(initial, steps.length - 1));
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const previous = el("button", { className: "btn secondary small", textContent: "Back" });
+  const next = el("button", { className: "btn secondary small", textContent: "Next" });
+  const play = el("button", { className: "btn small", textContent: "Play" });
+  const counter = el("h3", { className: "step-counter" });
+  const sentence = el("p", { className: "step-sentence" });
+  const changeList = el("dl", { className: "step-changes" });
+  const dots = el("div", { className: "claim-dots", role: "img" });
+  const dotsRow = el("div", { className: "claim-dots-row" }, [el("span", { className: "label", textContent: "Claimed" }), dots]);
+  const rule = el("p", { className: "step-rule" });
+  const card = el("div", { className: "step-card", ariaLive: "polite" }, [counter, sentence, changeList, dotsRow, rule]);
+  const list = el("ol", { className: "step-list" });
+  const items = steps.map((step, i) => {
+    const button = el("button", { className: "step-row", type: "button" }, [
+      el("span", { className: `step-mark ${step.checked === false ? "info" : step.passed ? "ok" : "bad"}`, textContent: mark(step), ariaHidden: "true" }),
+      el("span", { className: "step-number", textContent: String(i + 1) }),
+      el("span", { className: "step-text", textContent: step.sentence ?? step.label }),
+    ]);
+    button.setAttribute("aria-label", `Step ${i + 1}: ${step.sentence ?? step.label} ${step.checked === false ? "" : step.passed ? "accepted" : "rejected"}`.trim());
+    button.onclick = () => {
+      stop();
+      go(i, true);
+    };
+    const item = el("li", {}, [button]);
+    list.append(item);
+    return item;
+  });
+  const controls = el("div", { className: "step-controls" }, [previous, next, play]);
+  const panel = el("section", { className: "lab-steps" }, [
+    el("div", { className: "lab-steps-head" }, [el("h2", { textContent: "Step through" }), controls]),
+    card,
+    list,
+  ]);
+  dotsRow.hidden = !options.leafNames || options.leafNames.length === 0;
+
+  function stop() {
+    clearInterval(timer);
+    timer = undefined;
+    play.textContent = "Play";
+  }
+
+  function show(interactive: boolean) {
+    const step = steps[index]!;
+    const before = steps[Math.max(0, index - 1)]!;
+    previous.disabled = index === 0;
+    next.disabled = index === steps.length - 1;
+    play.disabled = next.disabled;
+    if (next.disabled) stop();
+
+    counter.textContent = `Step ${index + 1} / ${steps.length}`;
+    sentence.textContent = step.sentence ?? step.label;
+
+    const changes = changesFor(step, before, index === 0);
+    changeList.replaceChildren(
+      ...(changes.length === 0
+        ? [el("div", { className: "step-change none", textContent: "No balance or LP change in this step." })]
+        : changes.map((change) =>
+            el("div", { className: "step-change" }, [
+              el("dt", { className: "label", textContent: change.label }),
+              el("dd", {}, [
+                el("span", { className: "before", textContent: change.before }),
+                " → ",
+                el("span", { className: "after", textContent: change.after }),
+              ]),
+            ]),
+          )),
+    );
+    if (changes.some((change) => change.label === "Campaign balance")) changeList.title = lovelaceTip(step.balance);
+    else changeList.removeAttribute("title");
+
+    const names = options.leafNames ?? [];
+    dots.replaceChildren(
+      ...names.map((name, leaf) => {
+        const now = claimed(step.bitmap, leaf);
+        const was = index > 0 && claimed(before.bitmap, leaf);
+        const dot = el("span", { className: `claim-dot${now ? " filled" : ""}${now && !was && index > 0 ? " new" : ""}`, title: `${name}: ${now ? "claimed" : "not claimed"}` });
+        return dot;
+      }),
+    );
+    const claimedCount = names.filter((_, leaf) => claimed(step.bitmap, leaf)).length;
+    dots.setAttribute("aria-label", `${claimedCount} of ${names.length} holders have claimed`);
+
+    rule.className = `step-rule ${step.checked === false ? "info" : step.passed ? "ok" : "bad"}`;
+    const remedy = !step.passed && step.reason.includes(" · ") ? step.reason.slice(step.reason.indexOf(" · ") + 3) : "";
+    rule.replaceChildren(
+      `${mark(step)} ${step.rule ?? step.reason}`,
+      ...(remedy ? [el("span", { className: "step-remedy", textContent: remedy })] : []),
+    );
+
+    items.forEach((item, i) => {
+      item.className = i === index ? "current" : i < index ? "done" : "";
+      if (i === index) item.setAttribute("aria-current", "step");
+      else item.removeAttribute("aria-current");
+    });
+    if (interactive) {
+      flash(card);
+      for (const row of changeList.querySelectorAll(".step-change:not(.none)")) flash(row);
+      reveal(items[index]);
+    }
     moved(index);
   }
-  previous.onclick=()=>{stop();index--;show();};
-  next.onclick=()=>{index++;show();};
-  play.onclick=()=>{if(timer){stop();return;}play.textContent="Pause";timer=setInterval(()=>{index++;show();},900);};
-  show();
-  return {panel,stop};
+
+  function go(target: number, interactive: boolean) {
+    index = Math.max(0, Math.min(target, steps.length - 1));
+    show(interactive);
+  }
+
+  previous.onclick = () => {
+    stop();
+    go(index - 1, true);
+  };
+  next.onclick = () => go(index + 1, true);
+  play.onclick = () => {
+    if (timer) {
+      stop();
+      return;
+    }
+    play.textContent = "Pause";
+    timer = setInterval(() => go(index + 1, true), 900);
+  };
+  show(false);
+  return { panel, stop, count: steps.length };
 }

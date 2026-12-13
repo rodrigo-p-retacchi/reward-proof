@@ -1,6 +1,8 @@
 import { bitmapEmpty, bitmapSet, verifyProof } from "reward-proof-off-chain";
 import { evaluateAction, split, type PositionEvent, type ProtocolAction, type Scenario } from "./scenario-engine.js";
+import { ada, dayText, holderName, holderOfKey } from "./lab-format.js";
 
+/** One-line goal per preset. */
 export const presets = {
   late: "Compare equal mints made at the start and end of the window.",
   transfer: "See how a mid-window transfer reduces only the sender's weight.",
@@ -11,45 +13,168 @@ export const presets = {
   throughput: "Model 500 individual claims at one claim per block.",
 } as const;
 export type Preset = keyof typeof presets;
-const mint = (holder:number, slot:number): PositionEvent => ({holder,slot,kind:"mint",quantity:100,receiver:0});
-export function example(id:Preset): Scenario {
+
+/** Human title per preset, shown in the preset list and the selector. */
+export const titles: Record<Preset, string> = {
+  late: "Early vs late minter",
+  transfer: "Transfer mid-window",
+  double: "Double claim",
+  veto: "Veto limit",
+  quorum: "Quorum threshold",
+  refund: "Refund after deadline",
+  throughput: "500 claims",
+};
+
+const mint = (holder: number, slot: number): PositionEvent => ({ holder, slot, kind: "mint", quantity: 100, receiver: 0 });
+export function example(id: Preset): Scenario {
   const holders = id === "throughput" ? 500 : id === "late" || id === "transfer" ? 2 : 5;
-  const events = Array.from({length:holders},(_,i)=>mint(i,id === "late" && i===1 ? 99 : 0));
-  if (id === "transfer") events.push({kind:"transfer",holder:0,receiver:1,slot:50,quantity:50});
-  return { budget:holders*10_000_000, holders, end:99, events };
+  const events = Array.from({ length: holders }, (_, i) => mint(i, id === "late" && i === 1 ? 99 : 0));
+  if (id === "transfer") events.push({ kind: "transfer", holder: 0, receiver: 1, slot: 50, quantity: 50 });
+  return { budget: holders * 10_000_000, holders, end: 99, events };
 }
-export type Step = { label:string; passed:boolean; reason:string; balance:bigint; bitmap:string };
-export function stepsFor(id:Preset, scenario:Scenario): Step[] {
-  const {leaves,tree} = split(scenario,2);
+
+export type StepChange = { label: string; before: string; after: string };
+
+export type Step = {
+  label: string;
+  passed: boolean;
+  /** Validator verdict text, with a remedy when it fails. */
+  reason: string;
+  balance: bigint;
+  bitmap: string;
+  /** One plain sentence: what happened in this step. */
+  sentence?: string;
+  /** The contract check this step exercises, or why there is none. */
+  rule?: string;
+  /** Values this step changed besides the balance and the claim bitmap. */
+  changes?: StepChange[];
+  /** False for steps that only feed the off-chain split. */
+  checked?: boolean;
+};
+
+export const RULES = {
+  fund: "campaign.ak create: the output holds the budget and one campaign token, vetoes == 0",
+  event: "No contract check. LP events only feed the off-chain split that the root commits to.",
+  claim: "campaign.ak Claim: bitmap.set(claimed, index) needs the bit unset, and the Merkle proof must match the root",
+  merkle: "campaign.ak Claim: root_from_proof(leaf_hash(index, pkh, skh, amount), index, proof) == root",
+  veto: "campaign.ak Veto: datum.vetoes < datum.max_vetoes and upper <= dispute_end",
+  republish: "campaign.ak Publish: dispute_end >= upper + dispute_window",
+  quorum: "quorum.ak approved: count(signers in extra_signatories) >= threshold",
+  refund: "campaign.ak Refund: lower > datum.claim_deadline and the sponsor signs",
+} as const;
+
+function eventSentence(event: PositionEvent, end: number): string {
+  const who = holderName(event.holder);
+  const when = dayText(event.slot, end);
+  if (event.kind === "mint") return `On ${when}, ${who} mints ${event.quantity} LP.`;
+  if (event.kind === "burn") return `On ${when}, ${who} burns ${event.quantity} LP.`;
+  return `On ${when}, ${who} sends ${event.quantity} LP to ${holderName(event.receiver)}.`;
+}
+
+export function stepsFor(id: Preset, scenario: Scenario): Step[] {
+  const { leaves, tree } = split(scenario, 2);
   let balance = BigInt(scenario.budget);
-  let bitmap = bitmapEmpty(Math.max(1,leaves.length));
-  const steps:Step[] = [{label:"Fund campaign",passed:true,reason:"Initial reward budget (lovelace)",balance,bitmap}];
+  let bitmap = bitmapEmpty(Math.max(1, leaves.length));
+  const steps: Step[] = [
+    {
+      label: "Fund campaign",
+      passed: true,
+      reason: "Initial reward budget (lovelace)",
+      balance,
+      bitmap,
+      sentence: `The sponsor locks ${ada(balance)} in the campaign.`,
+      rule: RULES.fund,
+      changes: [{ label: "Campaign balance", before: ada(0), after: ada(balance) }],
+    },
+  ];
   if (id === "late" || id === "transfer") {
-    for (const event of [...scenario.events].sort((a,b)=>a.slot-b.slot)) steps.push({
-      label:`Slot ${event.slot}: holder ${event.holder+1} · ${event.kind} ${event.quantity} LP`,
-      passed:true,reason:"Shared LP attribution rule",balance,bitmap});
+    const position = new Map<number, number>();
+    for (const event of [...scenario.events].sort((a, b) => a.slot - b.slot)) {
+      const changes: StepChange[] = [];
+      const move = (holder: number, delta: number) => {
+        const before = position.get(holder) ?? 0;
+        const after = Math.max(0, before + delta);
+        position.set(holder, after);
+        changes.push({ label: `${holderName(holder)}'s LP`, before: `${before} LP`, after: `${after} LP` });
+      };
+      if (event.kind === "mint") move(event.holder, event.quantity);
+      else if (event.kind === "burn") move(event.holder, -event.quantity);
+      else {
+        move(event.holder, -event.quantity);
+        move(event.receiver, event.quantity);
+      }
+      steps.push({
+        label: `Slot ${event.slot}: holder ${event.holder + 1} · ${event.kind} ${event.quantity} LP`,
+        passed: true,
+        reason: "Shared LP attribution rule",
+        balance,
+        bitmap,
+        sentence: eventSentence(event, scenario.end),
+        rule: RULES.event,
+        changes,
+        checked: false,
+      });
+    }
     return steps;
   }
   if (id === "throughput") {
     for (const leaf of leaves) {
-      const passed = verifyProof(leaf,tree!.proofFor(leaf.index),tree!.root);
-      if (passed) {balance -= leaf.amount; bitmap = bitmapSet(bitmap,leaf.index);}
-      steps.push({label:`Modeled block ${leaf.index+1} · claim leaf ${leaf.index}`,passed,reason:"Merkle membership check · modeled block schedule",balance,bitmap});
+      const passed = verifyProof(leaf, tree!.proofFor(leaf.index), tree!.root);
+      if (passed) {
+        balance -= leaf.amount;
+        bitmap = bitmapSet(bitmap, leaf.index);
+      }
+      steps.push({
+        label: `Modeled block ${leaf.index + 1} · claim leaf ${leaf.index}`,
+        passed,
+        reason: "Merkle membership check · modeled block schedule",
+        balance,
+        bitmap,
+        sentence: `In block ${leaf.index + 1}, ${holderName(holderOfKey(leaf.pkh))} claims ${ada(leaf.amount)}.`,
+        rule: RULES.merkle,
+      });
     }
     return steps;
   }
-  const actions: Record<"double"|"veto"|"quorum"|"refund", [ProtocolAction,number][]> = {
-    double:[["claim",0],["claim",1]], veto:[["veto",0],["republish",1],["veto",1],["republish",2],["veto",2]],
-    quorum:[["quorum",1],["quorum",2]], refund:[["refund",0]],
+  const actions: Record<"double" | "veto" | "quorum" | "refund", [ProtocolAction, number][]> = {
+    double: [["claim", 0], ["claim", 1]],
+    veto: [["veto", 0], ["republish", 1], ["veto", 1], ["republish", 2], ["veto", 2]],
+    quorum: [["quorum", 1], ["quorum", 2]],
+    refund: [["refund", 0]],
   };
-  for (const [action,prior] of actions[id]) {
-    const verdict=evaluateAction(action,prior);
-    if (verdict.passed && action === "claim") {balance -= 10_000_000n; bitmap=bitmapSet(bitmap,0);}
-    if (verdict.passed && action === "refund") balance=0n;
-    const remedy = action === "claim" ? "Choose an unclaimed leaf. A spent leaf cannot be claimed again." :
-      action === "veto" ? "The veto limit is exhausted. A further veto needs a new campaign with different terms." :
-      "Supply approvals from at least two distinct quorum members.";
-    steps.push({label:action === "quorum" ? `Publish with ${prior} of 3 signers` : action, ...verdict,reason:verdict.passed ? verdict.reason : verdict.reason+" · "+remedy,balance,bitmap});
+  const first = leaves[0] ? holderName(holderOfKey(leaves[0].pkh)) : holderName(0);
+  const sentences: Record<ProtocolAction, (prior: number) => string> = {
+    claim: (prior) => (prior === 0 ? `${first} claims ${ada(10_000_000)}.` : `${first} tries to claim the same reward again.`),
+    veto: (prior) =>
+      prior < 2 ? `The sponsor vetoes the published root (veto ${prior + 1} of 2).` : "The sponsor tries a third veto.",
+    republish: () => "The operator publishes a corrected root.",
+    quorum: (prior) => `The operator publishes the root with ${prior} of 3 signatures.`,
+    refund: () => "After the claim deadline, the sponsor takes back the unclaimed budget.",
+  };
+  for (const [action, prior] of actions[id]) {
+    const verdict = evaluateAction(action, prior);
+    const before = balance;
+    if (verdict.passed && action === "claim") {
+      balance -= 10_000_000n;
+      bitmap = bitmapSet(bitmap, 0);
+    }
+    if (verdict.passed && action === "refund") balance = 0n;
+    const remedy =
+      action === "claim"
+        ? "Choose an unclaimed leaf. A spent leaf cannot be claimed again."
+        : action === "veto"
+          ? "The veto limit is exhausted. A further veto needs a new campaign with different terms."
+          : "Supply approvals from at least two distinct quorum members.";
+    steps.push({
+      label: action === "quorum" ? `Publish with ${prior} of 3 signers` : action,
+      ...verdict,
+      reason: verdict.passed ? verdict.reason : verdict.reason + " · " + remedy,
+      balance,
+      bitmap,
+      sentence: sentences[action](prior),
+      rule: RULES[action],
+      changes: before === balance ? [] : [{ label: "Campaign balance", before: ada(before), after: ada(balance) }],
+    });
   }
   return steps;
 }

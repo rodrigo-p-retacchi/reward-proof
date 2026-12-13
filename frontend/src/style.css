@@ -1202,3 +1202,11 @@ td a.hash {
 .num-text {
   font-variant-numeric: tabular-nums;
 }
+
+/* Sentence-case table headers, like the rest of the interface. */
+th {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 13px;
+  color: var(--muted);
+}

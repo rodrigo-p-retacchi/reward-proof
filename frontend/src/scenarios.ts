@@ -1,11 +1,14 @@
+import "./lab.css";
 import { restoreScenario, scenarioHash } from "./scenario-url.js";
 import { timeline } from "./scenario-timeline.js";
 import { builder } from "./scenario-builder.js";
 import { el } from "./dom.js";
-import { example, presets, stepsFor, type Preset } from "./scenario-presets.js";
+import { example, presets, stepsFor, titles, type Preset } from "./scenario-presets.js";
 import { split, type Scenario } from "./scenario-engine.js";
-import { formatAda } from "./format.js";
 import { campaignHref } from "./nav.js";
+import { ada, holderName, holderOfKey } from "./lab-format.js";
+import { flash, reveal } from "./lab-flash.js";
+import { resultPanel } from "./lab-result.js";
 
 type LabCampaign = {
   id: string;
@@ -16,59 +19,69 @@ type LabCampaign = {
 };
 
 const PRESET_ORDER = Object.keys(presets) as Preset[];
+export const LAB_BANNER = "Simulation. Nothing here touches the chain.";
 
 export function mountScenarios(app: HTMLElement) {
-  const editor = el("div");
-  const output = el("section", { className: "card" });
-  const choices = el("div", { className: "scenario-choices" });
-  const campaignSelect = el("select", { className: "campaign-select", ariaLabel: "Select scenario campaign" });
-  const newCampaignButton = el("button", { className: "btn small", textContent: "New campaign" });
-  const share = el("button", { className: "btn secondary small", textContent: "Copy scenario link" });
-  const campaignBar = el("div", { className: "campaign-bar" }, [
-    el("span", { className: "label", textContent: "Campaign" }),
+  document.body.classList.add("lab-mode");
+
+  // Top: banner, title and the simulated campaign controls.
+  const campaignSelect = el("select", { className: "campaign-select lab-select", ariaLabel: "Simulated campaign" });
+  const newCampaignButton = el("button", { type: "button", className: "btn secondary small", textContent: "New campaign" });
+  const share = el("button", { type: "button", className: "btn secondary small", textContent: "Copy scenario link" });
+  const campaignBar = el("div", { className: "campaign-bar lab-bar" }, [
+    el("span", { className: "label", textContent: "Simulated campaign" }),
     campaignSelect,
     newCampaignButton,
     share,
   ]);
-  const page = el("main", { className: "page" }, [
-    el("a", { href: campaignHref(location.search), textContent: "Back to campaign" }),
-    el("h1", { textContent: "Scenario lab" }),
-    campaignBar,
-    choices,
-    editor,
-    output,
+
+  // Left: presets. Center: the story. Right: the result.
+  const choices = el("div", { className: "scenario-choices", role: "group", ariaLabel: "Scenario presets" });
+  const tour = el("aside", { className: "lab-tour" }, [
+    el("p", { textContent: "Pick a preset, step through it, then drag the markers to see both splits change." }),
   ]);
-  const tour = el("aside", { className: "card" }, [
-    el("h2", { textContent: "Explore a campaign offline" }),
-    el("p", {
-      textContent: "1. Choose a preset or create another campaign. 2. Move through its checks. 3. Edit an attribution example to compare both roots.",
-    }),
-  ]);
-  const dismiss = el("button", { className: "btn small", textContent: "Got it" });
+  const dismiss = el("button", { type: "button", className: "btn secondary small", textContent: "Got it" });
   dismiss.onclick = () => {
     tour.remove();
     localStorage.setItem("scenario-tour", "seen");
   };
   tour.append(dismiss);
-  if (localStorage.getItem("scenario-tour") !== "seen") page.insertBefore(tour, campaignBar);
+  const left = el("nav", { className: "lab-presets", ariaLabel: "Presets" }, [el("h2", { textContent: "Presets" }), choices]);
+  if (localStorage.getItem("scenario-tour") !== "seen") left.append(tour);
+
+  const storyCampaign = el("p", { className: "story-campaign" });
+  const storyTitle = el("h2", { className: "story-title" });
+  const storyGoal = el("p", { className: "story-goal" });
+  const storyCount = el("p", { className: "story-count label" });
+  const editor = el("div", { className: "lab-editor" });
+  const preview = el("p", { className: "builder-preview" });
+  const stepsHost = el("div", { className: "lab-steps-host" });
+  const center = el("section", { className: "lab-story" }, [
+    el("header", { className: "story-head" }, [storyCampaign, storyTitle, storyGoal, storyCount]),
+    editor,
+    preview,
+    stepsHost,
+  ]);
+  const result = resultPanel();
+
+  const page = el("main", { className: "page lab" }, [
+    el("div", { className: "lab-banner", role: "note" }, [el("span", { className: "lab-badge", textContent: "Simulation" }), LAB_BANNER]),
+    el("div", { className: "lab-top" }, [
+      el("a", { href: campaignHref(location.search), textContent: "Back to campaign" }),
+      el("h1", { textContent: "Scenario lab" }),
+    ]),
+    campaignBar,
+    el("div", { className: "lab-grid" }, [left, center, result.panel]),
+  ]);
   app.replaceChildren(page);
 
   const restored = restoreScenario(location.hash);
   let nextNumber = 1;
   const campaigns: LabCampaign[] = [
-    {
-      id: `lab-${nextNumber++}`,
-      label: `Campaign 1`,
-      preset: restored.id,
-      model: restored.model,
-      step: restored.step,
-    },
+    { id: `lab-${nextNumber++}`, label: "Simulated campaign 1", preset: restored.id, model: restored.model, step: restored.step },
   ];
   let currentIndex = 0;
-
-  function activeCampaign(): LabCampaign {
-    return campaigns[currentIndex]!;
-  }
+  const activeCampaign = () => campaigns[currentIndex]!;
 
   function syncUrl(): void {
     const current = activeCampaign();
@@ -83,11 +96,7 @@ export function mountScenarios(app: HTMLElement) {
     const current = activeCampaign();
     campaignSelect.replaceChildren(
       ...campaigns.map((entry) =>
-        el("option", {
-          value: entry.id,
-          textContent: `${entry.label} · ${entry.preset}`,
-          selected: entry.id === current.id,
-        }),
+        el("option", { value: entry.id, textContent: `${entry.label} · ${titles[entry.preset]}`, selected: entry.id === current.id }),
       ),
     );
     campaignSelect.value = current.id;
@@ -100,79 +109,104 @@ export function mountScenarios(app: HTMLElement) {
     );
   };
 
+  const presetButtons = new Map<Preset, HTMLButtonElement>();
+  for (const key of PRESET_ORDER) {
+    const button = el("button", { type: "button", className: "preset" }, [
+      el("span", { className: "preset-title", textContent: titles[key] }),
+      el("span", { className: "preset-goal", textContent: presets[key] }),
+    ]);
+    button.dataset.preset = key;
+    button.onclick = () => {
+      const current = activeCampaign();
+      if (current.preset === key) return;
+      current.preset = key;
+      current.model = example(key);
+      current.step = 0;
+      setup(true);
+    };
+    presetButtons.set(key, button);
+    choices.append(button);
+  }
+
   let playback: ReturnType<typeof timeline> | undefined;
-  function render() {
+
+  function previewText(model: Scenario): string {
+    const { leaves } = split(model, 2);
+    if (leaves.length === 0) return "v2 split: no eligible rewards yet.";
+    const parts = leaves.slice(0, 4).map((leaf) => `${holderName(holderOfKey(leaf.pkh))} ${ada(leaf.amount)}`);
+    return `v2 split now: ${parts.join(" · ")}${leaves.length > 4 ? ` · +${leaves.length - 4} more` : ""}`;
+  }
+
+  /** Rebuild the step list below the builder and refresh the result. */
+  function renderSteps() {
     playback?.stop();
     const current = activeCampaign();
-    renderCampaignSelector();
     const steps = stepsFor(current.preset, current.model);
-    output.replaceChildren(el("h2", { textContent: `${current.label}: ${presets[current.preset]}` }));
-    const comparison = el("div", { className: "scenario-comparison" });
-    output.append(comparison);
-    for (const version of [1, 2] as const) {
-      const { leaves, tree } = split(current.model, version);
-      comparison.append(
-        el("section", { className: "card" }, [
-          el("h3", { textContent: `Attribution v${version}` }),
-          el("p", {
-            className: "hash",
-            textContent: tree?.root ?? "No eligible rewards. Add a mint or choose the late-minter preset.",
-          }),
-          ...leaves.map((leaf) =>
-            el("div", {}, [
-              el("span", { textContent: `Holder ${Number(BigInt("0x" + leaf.pkh))}: ${formatAda(leaf.amount)} ADA` }),
-              el("progress", { max: current.model.budget, value: Number(leaf.amount), ariaLabel: "Budget share" }),
-            ]),
-          ),
-        ]),
-      );
-    }
-    playback = timeline(steps, current.step, (index) => {
-      current.step = index;
-      syncUrl();
-    });
-    output.prepend(playback.panel);
-    output.append(el("p", { textContent: `${steps.length} steps · ${steps.filter((s) => !s.passed).length} rejected` }));
+    current.step = Math.min(current.step, steps.length - 1);
+    const { leaves } = split(current.model, 2);
+    const leafNames = leaves.map((leaf) => holderName(holderOfKey(leaf.pkh)));
+    playback = timeline(
+      steps,
+      current.step,
+      (index) => {
+        current.step = index;
+        result.update(current.model, steps[index], index + 1);
+        syncUrl();
+      },
+      { leafNames },
+    );
+    stepsHost.replaceChildren(playback.panel);
+    const rejected = steps.filter((s) => !s.passed).length;
+    storyCount.textContent = `${steps.length} steps, ${rejected === 0 ? "none" : rejected} rejected by the contract`;
     syncUrl();
   }
 
-  function setup() {
+  function setup(fromClick = false) {
     const current = activeCampaign();
-    editor.replaceChildren(...(current.preset === "late" || current.preset === "transfer" ? [builder(current.model, render)] : []));
-    render();
+    renderCampaignSelector();
+    for (const [key, button] of presetButtons) {
+      const on = key === current.preset;
+      button.classList.toggle("selected", on);
+      button.setAttribute("aria-pressed", String(on));
+    }
+    storyCampaign.textContent = current.label;
+    storyTitle.textContent = titles[current.preset];
+    storyGoal.textContent = presets[current.preset];
+    const editable = current.preset === "late" || current.preset === "transfer";
+    editor.replaceChildren(
+      ...(editable
+        ? [
+            builder(current.model, () => {
+              renderSteps();
+              preview.textContent = previewText(current.model);
+              flash(preview);
+            }),
+          ]
+        : []),
+    );
+    preview.hidden = !editable;
+    preview.textContent = editable ? previewText(current.model) : "";
+    renderSteps();
+    if (fromClick) {
+      flash(center.querySelector(".story-head"));
+      reveal(center);
+    }
   }
 
   campaignSelect.addEventListener("change", () => {
     const idx = campaigns.findIndex((entry) => entry.id === campaignSelect.value);
     if (idx < 0) return;
     currentIndex = idx;
-    setup();
+    setup(true);
   });
 
   newCampaignButton.addEventListener("click", () => {
     const preset = PRESET_ORDER[campaigns.length % PRESET_ORDER.length]!;
     const num = nextNumber++;
-    campaigns.push({
-      id: `lab-${num}`,
-      label: `Campaign ${num}`,
-      preset,
-      model: example(preset),
-      step: 0,
-    });
+    campaigns.push({ id: `lab-${num}`, label: `Simulated campaign ${num}`, preset, model: example(preset), step: 0 });
     currentIndex = campaigns.length - 1;
-    setup();
+    setup(true);
   });
 
-  for (const [key, goal] of Object.entries(presets)) {
-    const button = el("button", { className: "btn secondary", textContent: key });
-    button.onclick = () => {
-      const current = activeCampaign();
-      current.preset = key as Preset;
-      current.model = example(current.preset);
-      current.step = 0;
-      setup();
-    };
-    choices.append(el("div", {}, [button, el("p", { textContent: goal })]));
-  }
   setup();
 }

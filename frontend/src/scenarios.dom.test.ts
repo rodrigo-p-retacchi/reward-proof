@@ -26,7 +26,7 @@ describe("scenarios multi-campaign lab", () => {
     expect(select.options).toHaveLength(1);
     expect(new URLSearchParams(location.search).get("lab")).toBe("lab-1");
 
-    const slider = host.querySelector<HTMLInputElement>("fieldset input[type=range]")!;
+    const slider = host.querySelector<HTMLInputElement>(".event-editor input[type=range]")!;
     slider.value = "40";
     slider.dispatchEvent(new Event("input"));
     const root1 = host.querySelectorAll(".scenario-comparison .hash")[1]!.textContent!;
@@ -36,9 +36,10 @@ describe("scenarios multi-campaign lab", () => {
     expect(select.value).toBe("lab-2");
     expect(new URLSearchParams(location.search).get("lab")).toBe("lab-2");
 
-    const quorumBtn = [...host.querySelectorAll<HTMLButtonElement>(".scenario-choices button")].find((b) => b.textContent === "quorum")!;
+    const quorumBtn = host.querySelector<HTMLButtonElement>('.scenario-choices [data-preset="quorum"]')!;
     quorumBtn.click();
-    expect(host.textContent).toContain("Campaign 2: Try one approval");
+    expect(host.querySelector(".story-campaign")!.textContent).toBe("Simulated campaign 2");
+    expect(host.querySelector(".story-title")!.textContent).toBe("Quorum threshold");
 
     newBtn.click();
     expect(select.options).toHaveLength(3);
@@ -48,12 +49,13 @@ describe("scenarios multi-campaign lab", () => {
     select.value = "lab-1";
     select.dispatchEvent(new Event("change"));
     expect(new URLSearchParams(location.search).get("lab")).toBe("lab-1");
-    expect(host.querySelector<HTMLInputElement>("fieldset input[type=range]")!.value).toBe("40");
+    expect(host.querySelector<HTMLInputElement>(".event-editor input[type=range]")!.value).toBe("40");
     expect(host.querySelectorAll(".scenario-comparison .hash")[1]!.textContent).toBe(root1);
 
     select.value = "lab-2";
     select.dispatchEvent(new Event("change"));
-    expect(host.textContent).toContain("Campaign 2: Try one approval");
+    expect(host.querySelector(".story-campaign")!.textContent).toBe("Simulated campaign 2");
+    expect(host.querySelector(".story-title")!.textContent).toBe("Quorum threshold");
   });
 });
 
@@ -79,8 +81,8 @@ describe("scenario lab navigation and counts", () => {
 
     mountScenarios(host);
 
-    const counter = host.querySelector("h3")!.textContent!;
+    const counter = host.querySelector(".step-counter")!.textContent!;
     const total = Number(/\d+ \/ (\d+)/.exec(counter)![1]);
-    expect(host.textContent).toContain(`${total} steps ·`);
+    expect(host.textContent).toContain(`${total} steps,`);
   });
 });

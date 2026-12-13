@@ -67,6 +67,20 @@ describe("wallet restore and connect resilience", () => {
     dash.stop();
   });
 
+  it("reports a timeout during automatic restore and clears the saved wallet", async () => {
+    rememberWallet(localStorage, "lace");
+    mockState.enabled = true;
+    const world = buildWorld("proposed", "holder", SHAPES[0]!, TIMES[1]!);
+    const message = "Lace did not respond. Open Lace, unlock it and try again.";
+    vi.spyOn(world.probe.client, "connect").mockRejectedValueOnce(new Error(message));
+    const dashboard = world.mount();
+    await settle();
+    expect(world.host.textContent).toContain(message);
+    expect(world.host.querySelector<HTMLButtonElement>("#connect-button")!.disabled).toBe(false);
+    expect(recalledWallet(localStorage)).toBeNull();
+    dashboard.stop();
+  });
+
   it("re-enables Connect and shows the timeout message if connect fails", async () => {
     const world = buildWorld("proposed", "holder", SHAPES[0]!, TIMES[1]!);
     vi.spyOn(world.probe.client, "connect").mockRejectedValueOnce(

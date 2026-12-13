@@ -530,7 +530,8 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     renderLive();
     try {
       state.address = await client.connect(wallet.id);
-    } catch {
+    } catch (error) {
+      showError(mineResult, error);
       forgetWallet(localStorage);
     } finally {
       state.busy = null;

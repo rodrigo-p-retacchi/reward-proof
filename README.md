@@ -2,6 +2,8 @@
 
 Incentive campaigns on Cardano where every payout can be checked. A sponsor funds a budget. An operator publishes the Merkle root of the reward split. The sponsor can veto the root during a dispute window. After the window, each user claims their reward with a proof. After the deadline, the sponsor takes back what is left. See [`PITCH.md`](PITCH.md) for the product case and [`spec/reward-proof.md`](spec/reward-proof.md) for the protocol.
 
+**Try it:** [reward-proof.rpr-site.workers.dev](https://reward-proof.rpr-site.workers.dev). You can check a live campaign's split and try the Scenario lab without a wallet. To create a campaign, use a Cardano wallet such as Lace or Eternl on preprod (Cardano's public test network). Everything there uses test ADA with no real value.
+
 ## How a campaign moves
 
 ```mermaid

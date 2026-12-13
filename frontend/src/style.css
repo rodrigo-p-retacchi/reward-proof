@@ -904,3 +904,38 @@ body {
   outline: 2px solid var(--accent-hover);
   outline-offset: 2px;
 }
+
+.attribution-rule {
+  margin: -8px 0 var(--s3);
+}
+
+.lp-time-cell {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  min-width: 96px;
+}
+
+.lp-bar {
+  display: block;
+  width: 88px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.lp-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--accent), var(--success));
+}
+
+.computed-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--s3) var(--s5);
+  margin-top: var(--s3);
+}

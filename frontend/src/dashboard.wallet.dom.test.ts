@@ -130,4 +130,53 @@ describe("wallet restore and connect resilience", () => {
     expect(items[1]!.querySelector("button.copy")?.textContent).toBe("Copy");
     dash.stop();
   });
+
+  it("shows v2 LP x time column, inline bars, attribution label, and worked-out panel", async () => {
+    const world = buildWorld("proposed", "holder", SHAPES[0]!, TIMES[1]!);
+    const origOverview = world.probe.client.getOverview.bind(world.probe.client);
+    vi.spyOn(world.probe.client, "getOverview").mockImplementation(async () => {
+      const ov = await origOverview();
+      const rewards = ov.rewards.map((row, idx) => ({
+        ...row,
+        weight: idx === 0 ? 60_000n : 20_000n,
+        slotsHeld: idx === 0 ? 100n : 50n,
+      }));
+      return {
+        ...ov,
+        rewards,
+        attribution: {
+          lpUnit: "aa".repeat(28) + "4c50",
+          events: 3,
+          fromSlot: 100,
+          toSlot: 199,
+          version: 2,
+          breakdown: rewards.map((row, idx) => ({
+            address: row.address,
+            pkh: row.pkh,
+            skh: row.skh,
+            minted: idx === 0 ? 600n : 400n,
+            burned: 0n,
+            transferredOut: 0n,
+            transferredIn: 0n,
+            net: idx === 0 ? 600n : 400n,
+            amount: row.amount,
+            eligible: true,
+            weight: row.weight,
+            slotsHeld: row.slotsHeld,
+          })),
+        },
+      };
+    });
+
+    const dash = world.mount();
+    await settle();
+
+    expect(world.host.textContent).toContain("Attribution: v2 time-weighted");
+    expect(world.host.textContent).toContain("LP × time");
+    expect(world.host.querySelectorAll(".lp-bar").length).toBeGreaterThan(0);
+    expect(world.host.textContent).toContain("How the split was computed");
+    expect(world.host.textContent).toContain("60,000");
+    expect(world.host.textContent).toContain("100 of 100 slots");
+    dash.stop();
+  });
 });

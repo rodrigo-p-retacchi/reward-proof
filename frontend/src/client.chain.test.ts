@@ -107,6 +107,36 @@ describe("recomputeRoot", () => {
   it("needs a published root", () => {
     expect(() => recomputeRoot(manifest, datum({ kind: "funded" }))).toThrow("No root");
   });
+
+  it("produces byte-identical roots between frontend and off-chain for both v1 and v2", () => {
+    const events = [
+      { txHash: "a1".repeat(32), slot: 100, mints: [{ ...alice, qty: 600n }], burns: [] },
+      { txHash: "a2".repeat(32), slot: 150, mints: [{ ...bob, qty: 600n }], burns: [] },
+      { txHash: "a3".repeat(32), slot: 175, mints: [], burns: [{ ...bob, qty: 200n }] },
+    ];
+    for (const version of [1, 2] as const) {
+      const m: ResolvedAttribution = {
+        lpUnit: manifest.lpUnit,
+        fromSlot: 100,
+        toSlot: 199,
+        budget: 100_000_000n,
+        attributionVersion: version,
+        events,
+      };
+      const offChainLeaves = attribute(events, { budget: m.budget, fromSlot: m.fromSlot, toSlot: m.toSlot, version });
+      const offChainRoot = treeFor(offChainLeaves).root;
+      const totalAmount = offChainLeaves.reduce((sum, l) => sum + l.amount, 0n);
+      const checked = recomputeRoot(
+        m,
+        datum({ kind: "proposed", root: offChainRoot, totalLeaves: offChainLeaves.length, totalAmount, disputeEnd: 50_000 }),
+      );
+      expect(checked.recomputed).toBe(offChainRoot);
+      expect(checked.matches).toBe(true);
+      if (version === 2) {
+        expect(checked.breakdown[0]!.weight).toBe(60_000n);
+      }
+    }
+  });
 });
 
 describe("leafOf", () => {

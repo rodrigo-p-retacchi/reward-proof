@@ -195,6 +195,7 @@ To rebuild the Aiken parity cases, run `npx tsx scripts/gen-merkle-parity.ts` fr
 
 - The Merkle root is the only thing the operator publishes. Anyone can recompute it from the attribution data, so the sponsor can check it before it becomes final.
 - LP a minter sends away is subtracted from their balance, and the receiver gets no credit for it. This blocks the mint, transfer, burn trick while keeping second-hand purchases at zero.
+- Versioned attribution (`attributionVersion: 2`) adds time-weighted LP-slot scoring to remove "mint just before the cut" gaming, while existing v1 campaigns remain verifiable with byte-identical roots.
 - Claims need no signature. Anyone can submit a claim, and the payment always goes to the address in the leaf.
 - The bitmap in the datum stops a second claim of the same leaf.
 - The operator can be a quorum. It is a stake script that checks that at least `threshold` of its signers are in the required signers of the transaction. The campaign accepts it because a script operator is authorized by a withdrawal from that script. No change to the campaign validator was needed.

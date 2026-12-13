@@ -1,10 +1,12 @@
-import type { LpEvent, SettingsDeployment } from "reward-proof-off-chain";
+import type { AttributionVersion, LpEvent, SettingsDeployment } from "reward-proof-off-chain";
 
 export type AttributionManifest = {
   lpUnit: string;
   fromSlot: number;
   toSlot: number;
   budget: bigint;
+  attributionVersion?: AttributionVersion;
+  minRewardPerLeaf?: bigint;
   includeTransfers?: boolean;
   events?: LpEvent[];
 };
@@ -89,11 +91,16 @@ function attribution(value: unknown): AttributionManifest {
   if (manifest.includeTransfers !== undefined && typeof manifest.includeTransfers !== "boolean") {
     fail("attribution.includeTransfers must be a boolean.");
   }
+  if (manifest.attributionVersion !== undefined && manifest.attributionVersion !== 1 && manifest.attributionVersion !== 2) {
+    fail("attribution.attributionVersion must be 1 or 2.");
+  }
   return {
     lpUnit: manifest.lpUnit,
     fromSlot,
     toSlot,
     budget: bigintString(manifest.budget, "attribution.budget"),
+    ...(manifest.attributionVersion === undefined ? {} : { attributionVersion: manifest.attributionVersion }),
+    ...(manifest.minRewardPerLeaf === undefined ? {} : { minRewardPerLeaf: bigintString(manifest.minRewardPerLeaf, "attribution.minRewardPerLeaf") }),
     ...(manifest.includeTransfers === undefined ? {} : { includeTransfers: manifest.includeTransfers }),
     ...(manifest.events === undefined ? {} : { events: events(manifest.events) }),
   };

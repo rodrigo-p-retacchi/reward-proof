@@ -1,6 +1,6 @@
 import { explorerAddressUrl, explorerTxUrl, type CampaignClient, type Overview } from "./client.js";
 import { downloadText, evidenceJson, makeEvidence } from "./evidence.js";
-import { formatAda, formatCountdown, formatDateTime, formatShare, readableError, shorten } from "./format.js";
+import { formatAda, formatBigInt, formatCountdown, formatDateTime, formatShare, readableError, shareWidth, shorten } from "./format.js";
 import { canClaim, canRefund, canVeto, isSponsor, statusOf, STEPS, type Availability } from "./rules.js";
 import { el } from "./dom.js";
 import { findWallet, forgetWallet, recalledWallet, rememberWallet } from "./session.js";
@@ -67,8 +67,13 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     STEPS.map((name) => el("li", { className: "step", textContent: name })),
   );
 
+  const attributionBadge = el("div", { className: "attribution-rule label", textContent: "Attribution: v1 net mint" });
+  const lpTimeHead = el("th", { className: "num", textContent: "LP × time", hidden: true });
   const rewardsBody = el("tbody");
   const rewardsNote = el("p", { className: "hint" });
+  const computedBody = el("div", { className: "computed-body" });
+  const computedCard = card("How the split was computed", computedBody);
+  computedCard.hidden = true;
 
   const mineBody = el("div");
   const mineResult = el("div", { className: "result" });
@@ -175,12 +180,14 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
       el("div", { className: "columns" }, [
         card(
           "Rewards",
+          attributionBadge,
           el("div", { className: "table-wrap" }, [
             el("table", {}, [
               el("thead", {}, [
                 el("tr", {}, [
                   el("th", { textContent: "#" }),
                   el("th", { textContent: "Holder" }),
+                  lpTimeHead,
                   el("th", { className: "num", textContent: "Share" }),
                   el("th", { className: "num", textContent: "Reward" }),
                   el("th", { className: "num", textContent: "Status" }),
@@ -196,7 +203,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
           sponsorCard,
         ]),
       ]),
-      el("div", { className: "stack spaced" }, [verifyCard, claimCheckCard, activityCard]),
+      el("div", { className: "stack spaced" }, [computedCard, verifyCard, claimCheckCard, activityCard]),
     ]),
     el("footer", {}, [
       el("span", { textContent: "Built on Cardano preprod with Aiken and MeshJS." }),
@@ -342,42 +349,47 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
           ? [el("p", { className: "hint", textContent: `Built from ${attribution.events} LP token events (slots ${attribution.fromSlot} to ${attribution.toSlot}).` })]
           : []),
         ...(breakdown && breakdown.length > 0
-          ? [
-              el("div", { className: "table-wrap breakdown-wrap" }, [
-                el("table", { className: "breakdown" }, [
-                  el("thead", {}, [
-                    el("tr", {}, [
-                      el("th", { textContent: "Holder" }),
-                      el("th", { className: "num", textContent: "Minted" }),
-                      el("th", { className: "num", textContent: "Burned" }),
-                      el("th", { className: "num", textContent: "Out" }),
-                      el("th", { className: "num", textContent: "In" }),
-                      el("th", { className: "num", textContent: "Net LP" }),
-                      el("th", { className: "num", textContent: "Reward" }),
-                    ]),
-                  ]),
-                  el(
-                    "tbody",
-                    {},
-                    breakdown.map((row) =>
-                      el("tr", { className: row.eligible ? "" : "ineligible" }, [
-                        el("td", {}, [link(shorten(row.address, 12, 6), explorerAddressUrl(row.address), "hash")]),
-                        el("td", { className: "num mono", textContent: row.minted.toString() }),
-                        el("td", { className: "num mono", textContent: row.burned.toString() }),
-                        el("td", { className: "num mono", textContent: row.transferredOut.toString() }),
-                        el("td", { className: "num mono", textContent: (row.transferredIn ?? 0n).toString() }),
-                        el("td", { className: "num mono", textContent: row.net.toString() }),
-                        el("td", { className: "num mono", textContent: row.eligible ? amountText(row.amount, unit) : "0" }),
+          ? (() => {
+              const weighted = breakdown.some((r) => r.weight !== undefined);
+              return [
+                el("div", { className: "table-wrap breakdown-wrap" }, [
+                  el("table", { className: "breakdown" }, [
+                    el("thead", {}, [
+                      el("tr", {}, [
+                        el("th", { textContent: "Holder" }),
+                        el("th", { className: "num", textContent: "Minted" }),
+                        el("th", { className: "num", textContent: "Burned" }),
+                        el("th", { className: "num", textContent: "Out" }),
+                        el("th", { className: "num", textContent: "In" }),
+                        el("th", { className: "num", textContent: "Net LP" }),
+                        ...(weighted ? [el("th", { className: "num", textContent: "LP × time" })] : []),
+                        el("th", { className: "num", textContent: "Reward" }),
                       ]),
+                    ]),
+                    el(
+                      "tbody",
+                      {},
+                      breakdown.map((row) =>
+                        el("tr", { className: row.eligible ? "" : "ineligible" }, [
+                          el("td", {}, [link(shorten(row.address, 12, 6), explorerAddressUrl(row.address), "hash")]),
+                          el("td", { className: "num mono", textContent: row.minted.toString() }),
+                          el("td", { className: "num mono", textContent: row.burned.toString() }),
+                          el("td", { className: "num mono", textContent: row.transferredOut.toString() }),
+                          el("td", { className: "num mono", textContent: (row.transferredIn ?? 0n).toString() }),
+                          el("td", { className: "num mono", textContent: row.net.toString() }),
+                          ...(weighted ? [el("td", { className: "num mono", textContent: formatBigInt(row.weight ?? 0n) })] : []),
+                          el("td", { className: "num mono", textContent: row.eligible ? amountText(row.amount, unit) : "0" }),
+                        ]),
+                      ),
                     ),
-                  ),
+                  ]),
                 ]),
-              ]),
-              el("p", {
-                className: "hint",
-                textContent: "Outgoing LP transfers (Out) reduce the sender's share; incoming transfers (In) earn no reward.",
-              }),
-            ]
+                el("p", {
+                  className: "hint",
+                  textContent: "Outgoing LP transfers (Out) reduce the sender's share; incoming transfers (In) earn no reward.",
+                }),
+              ];
+            })()
           : []),
       );
     });
@@ -563,25 +575,123 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     const isMine = (row: { pkh: string; skh: string }) => myKeys !== null && row.pkh === myKeys.pkh && row.skh === myKeys.skh;
     const unit = overview.campaign.rewardUnit;
     const total = overview.rewards.reduce((sum, row) => sum + row.amount, 0n);
+    const version = overview.attribution?.version ?? 1;
+    const isV2 = version === 2;
+    const totalWeight = overview.rewards.reduce((sum, row) => sum + (row.weight ?? 0n), 0n);
+    attributionBadge.textContent = isV2 ? "Attribution: v2 time-weighted" : "Attribution: v1 net mint";
+    lpTimeHead.hidden = !isV2;
 
     rewardsBody.replaceChildren(
-      ...overview.rewards.map((row) =>
-        el("tr", {}, [
+      ...overview.rewards.map((row) => {
+        const weight = row.weight ?? 0n;
+        const barSpan = el("span");
+        barSpan.style.width = shareWidth(weight, totalWeight);
+        return el("tr", {}, [
           el("td", { className: "mono", textContent: String(row.index) }),
           el("td", {}, [
             link(shorten(row.address, 14, 8), explorerAddressUrl(row.address), "hash"),
             ...(isMine(row) ? [el("span", { className: "you", textContent: "You" })] : []),
           ]),
-          el("td", { className: "num mono", textContent: formatShare(row.amount, total) }),
+          ...(isV2
+            ? [
+                el("td", { className: "num mono" }, [
+                  el("div", { className: "lp-time-cell" }, [
+                    el("span", { textContent: formatBigInt(weight) }),
+                    el("span", { className: "lp-bar" }, [barSpan]),
+                  ]),
+                ]),
+              ]
+            : []),
+          el("td", { className: "num mono", textContent: isV2 && totalWeight > 0n ? formatShare(weight, totalWeight) : formatShare(row.amount, total) }),
           el("td", { className: "num mono", textContent: amountText(row.amount, unit) }),
           el("td", { className: `num ${row.claimed ? "status-claimed" : "status-open"}`, textContent: row.claimed ? "Claimed" : "Unclaimed" }),
-        ]),
-      ),
+        ]);
+      }),
     );
     rewardsNote.textContent =
       overview.rewards.length === 0
         ? "No rewards to show yet."
         : "Computed from on-chain LP token history. The claimed column comes from the bitmap in the campaign datum.";
+
+    const sampleBreakdown = overview.attribution?.breakdown?.find((entry) => entry.eligible) ?? overview.attribution?.breakdown?.[0];
+    const sampleReward = overview.rewards[0];
+    if (sampleBreakdown && overview.attribution) {
+      computedCard.hidden = false;
+      const fromSlot = BigInt(overview.attribution.fromSlot);
+      const toSlot = BigInt(overview.attribution.toSlot);
+      const windowSlots = toSlot >= fromSlot ? toSlot - fromSlot + 1n : 0n;
+      const totalNet = (overview.attribution.breakdown ?? []).reduce((sum, entry) => sum + (entry.eligible ? entry.net : 0n), 0n);
+      const sampleWeight = sampleBreakdown.weight ?? sampleBreakdown.net;
+      const sampleSlots = sampleBreakdown.slotsHeld ?? windowSlots;
+      const denom = isV2 ? totalWeight : totalNet;
+      const share = formatShare(sampleWeight, denom);
+      computedBody.replaceChildren(
+        el("p", {
+          className: "sub",
+          textContent: isV2
+            ? `Rule v2 weights each holder's counted LP by the number of slots held inside [${overview.attribution.fromSlot}, ${overview.attribution.toSlot}].`
+            : `Rule v1 splits the budget by net minted LP inside [${overview.attribution.fromSlot}, ${overview.attribution.toSlot}] (minted − burned − outgoing transfers).`,
+        }),
+        el("div", { className: "computed-grid" }, [
+          el("div", { className: "kv" }, [
+            el("span", { className: "label", textContent: "Worked example (holder #0)" }),
+            link(shorten(sampleBreakdown.address, 14, 8), explorerAddressUrl(sampleBreakdown.address), "hash"),
+          ]),
+          el("div", { className: "kv" }, [
+            el("span", { className: "label", textContent: "Counted LP" }),
+            el("span", {
+              className: "mono",
+              textContent: `${formatBigInt(sampleBreakdown.net)} LP (${formatBigInt(sampleBreakdown.minted)} minted − ${formatBigInt(sampleBreakdown.burned)} burned − ${formatBigInt(sampleBreakdown.transferredOut)} out)`,
+            }),
+          ]),
+          el("div", { className: "kv" }, [
+            el("span", { className: "label", textContent: "Slots held" }),
+            el("span", { className: "mono", textContent: `${formatBigInt(sampleSlots)} of ${formatBigInt(windowSlots)} slots` }),
+          ]),
+          el("div", { className: "kv" }, [
+            el("span", { className: "label", textContent: isV2 ? "Weight (LP × slots)" : "Weight (net LP)" }),
+            el("span", { className: "mono", textContent: `${formatBigInt(sampleWeight)} / ${formatBigInt(denom)}` }),
+          ]),
+          el("div", { className: "kv" }, [
+            el("span", { className: "label", textContent: "Share" }),
+            el("span", {
+              className: "mono",
+              textContent: `${share} → ${amountText(sampleReward?.amount ?? sampleBreakdown.amount, unit)}`,
+            }),
+          ]),
+        ]),
+      );
+    } else if (sampleReward && isV2 && sampleReward.weight !== undefined) {
+      computedCard.hidden = false;
+      const slotsHeld = sampleReward.slotsHeld ?? 0n;
+      const approxLp = slotsHeld > 0n ? sampleReward.weight / slotsHeld : 0n;
+      computedBody.replaceChildren(
+        el("div", { className: "computed-grid" }, [
+          el("div", { className: "kv" }, [
+            el("span", { className: "label", textContent: "Worked example (holder #0)" }),
+            link(shorten(sampleReward.address, 14, 8), explorerAddressUrl(sampleReward.address), "hash"),
+          ]),
+          el("div", { className: "kv" }, [
+            el("span", { className: "label", textContent: "LP" }),
+            el("span", { className: "mono", textContent: `${formatBigInt(approxLp)} LP` }),
+          ]),
+          el("div", { className: "kv" }, [
+            el("span", { className: "label", textContent: "Slots held" }),
+            el("span", { className: "mono", textContent: `${formatBigInt(slotsHeld)} slots` }),
+          ]),
+          el("div", { className: "kv" }, [
+            el("span", { className: "label", textContent: "Weight (LP × slots)" }),
+            el("span", { className: "mono", textContent: `${formatBigInt(sampleReward.weight)} / ${formatBigInt(totalWeight)}` }),
+          ]),
+          el("div", { className: "kv" }, [
+            el("span", { className: "label", textContent: "Share" }),
+            el("span", { className: "mono", textContent: `${formatShare(sampleReward.weight, totalWeight)} → ${amountText(sampleReward.amount, unit)}` }),
+          ]),
+        ]),
+      );
+    } else {
+      computedCard.hidden = true;
+    }
 
     const quorumSigners = overview.operator.quorumSigners ?? [];
     const signerTag = (hash: string) => {

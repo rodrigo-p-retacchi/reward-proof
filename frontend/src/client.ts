@@ -20,6 +20,8 @@ export type RewardRow = {
   skh: string;
   amount: bigint;
   claimed: boolean;
+  weight?: bigint;
+  slotsHeld?: bigint;
 };
 
 export type ActivityRow = { txHash: string; time: number; label: string; signers?: string[] };
@@ -44,6 +46,8 @@ export type BreakdownRow = {
   net: bigint;
   amount: bigint;
   eligible: boolean;
+  weight?: bigint;
+  slotsHeld?: bigint;
 };
 
 export type CampaignChoice = { id: string; label: string };
@@ -55,7 +59,14 @@ export type Overview = {
   rewards: RewardRow[];
   activity: ActivityRow[];
   contractAddress: string;
-  attribution: { lpUnit: string; events: number; fromSlot: number; toSlot: number } | null;
+  attribution: {
+    lpUnit: string;
+    events: number;
+    fromSlot: number;
+    toSlot: number;
+    version?: 1 | 2;
+    breakdown?: BreakdownRow[];
+  } | null;
   campaigns?: CampaignChoice[];
 };
 

@@ -73,6 +73,19 @@ describe("parseDeployment", () => {
     expect(switched.campaignId).toBe(secondId);
     expect(switched.attribution.includeTransfers).toBe(false);
   });
+
+  it("parses optional attributionVersion and minRewardPerLeaf and rejects unknown versions", () => {
+    const v2 = parseDeployment({
+      ...valid,
+      attribution: { ...valid.attribution, attributionVersion: 2, minRewardPerLeaf: "2000000" },
+    });
+    expect(v2.attribution.attributionVersion).toBe(2);
+    expect(v2.attribution.minRewardPerLeaf).toBe(2_000_000n);
+    expect(parseDeployment(valid).attribution.attributionVersion).toBeUndefined();
+    expect(() => parseDeployment({ ...valid, attribution: { ...valid.attribution, attributionVersion: 3 } })).toThrow(
+      "attribution.attributionVersion",
+    );
+  });
 });
 
 describe("loadDeployment", () => {

@@ -8,6 +8,7 @@ export {
   attributeBreakdown,
   type AttributionEntry,
   type AttributionOptions,
+  type AttributionVersion,
   type Holder,
   type LpEvent,
 } from "./attribution.js";

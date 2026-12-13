@@ -81,19 +81,29 @@ export async function resolveAttribution(
   fetcher: Parameters<typeof fetchLpEvents>[0],
 ): Promise<ResolvedAttribution> {
   if (manifest.events !== undefined) return { ...manifest, events: manifest.events };
+  const version = manifest.attributionVersion ?? 1;
   return {
     ...manifest,
     events: await fetchLpEvents(fetcher, manifest.lpUnit, {
       includeTransfers: manifest.includeTransfers ?? true,
-      fromSlot: manifest.fromSlot,
+      fromSlot: version === 2 ? 0 : manifest.fromSlot,
       toSlot: manifest.toSlot,
     }),
   };
 }
 
+function attributionOptions(manifest: AttributionManifest) {
+  return {
+    budget: manifest.budget,
+    fromSlot: manifest.fromSlot,
+    toSlot: manifest.toSlot,
+    version: manifest.attributionVersion ?? 1,
+    ...(manifest.minRewardPerLeaf === undefined ? {} : { minRewardPerLeaf: manifest.minRewardPerLeaf }),
+  };
+}
+
 export function attributedLeaves(manifest: ResolvedAttribution): RewardLeaf[] {
-  const { events, budget, fromSlot, toSlot } = manifest;
-  return attribute(events, { budget, fromSlot, toSlot });
+  return attribute(manifest.events, attributionOptions(manifest));
 }
 
 export function operatorView(operator: CampaignDatum["operator"], quorum: QuorumInfo | undefined, network: "preprod" | "preview" | "mainnet" = NETWORK): Operator {
@@ -109,8 +119,7 @@ export function operatorView(operator: CampaignDatum["operator"], quorum: Quorum
 }
 
 export function breakdownRows(manifest: ResolvedAttribution, networkId = PREPROD_NETWORK_ID): BreakdownRow[] {
-  const { events, budget, fromSlot, toSlot } = manifest;
-  return attributeBreakdown(events, { budget, fromSlot, toSlot }).map((entry) => ({
+  return attributeBreakdown(manifest.events, attributionOptions(manifest)).map((entry) => ({
     address: addressOf(entry, networkId),
     pkh: entry.pkh,
     skh: entry.skh,
@@ -121,6 +130,8 @@ export function breakdownRows(manifest: ResolvedAttribution, networkId = PREPROD
     net: entry.net,
     amount: entry.amount,
     eligible: entry.eligible,
+    ...(entry.weight === undefined ? {} : { weight: entry.weight }),
+    ...(entry.slotsHeld === undefined ? {} : { slotsHeld: entry.slotsHeld }),
   }));
 }
 
@@ -250,6 +261,15 @@ export class ChainCampaignClient implements CampaignClient {
     const { utxo, datum } = found;
     const operator = operatorView(datum.operator, deployment.quorum);
     const leaves = attributedLeaves(attribution);
+    const breakdown = breakdownRows(attribution, PREPROD_NETWORK_ID);
+    const version = attribution.attributionVersion ?? 1;
+    const byKey = new Map(breakdown.map((row) => [`${row.pkh}:${row.skh}`, row]));
+    const rewards = rewardRows(leaves, datum, PREPROD_NETWORK_ID).map((row) => {
+      const meta = byKey.get(`${row.pkh}:${row.skh}`);
+      return meta && meta.weight !== undefined
+        ? { ...row, weight: meta.weight, ...(meta.slotsHeld === undefined ? {} : { slotsHeld: meta.slotsHeld }) }
+        : row;
+    });
     const allowedSigners = operator.quorumSigners ? new Set(operator.quorumSigners) : null;
     const cleanActivity: ActivityRow[] = allowedSigners
       ? activity.map((row) =>
@@ -261,7 +281,7 @@ export class ChainCampaignClient implements CampaignClient {
       campaign: toCampaign(deployment.campaignId, datum, utxo),
       operator: latestPublish?.signers ? { ...operator, approvedBy: latestPublish.signers } : operator,
       total: datum.phase.kind === "proposed" ? datum.phase.totalAmount : null,
-      rewards: rewardRows(leaves, datum, PREPROD_NETWORK_ID),
+      rewards,
       activity: cleanActivity,
       contractAddress: base.contract.scripts.address,
       attribution: {
@@ -269,6 +289,8 @@ export class ChainCampaignClient implements CampaignClient {
         events: attribution.events.length,
         fromSlot: attribution.fromSlot,
         toSlot: attribution.toSlot,
+        version,
+        breakdown,
       },
       ...(deployment.campaigns && deployment.campaigns.length > 1
         ? { campaigns: deployment.campaigns.map((c) => ({ id: c.campaignId, label: c.label })) }

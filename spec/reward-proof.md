@@ -66,9 +66,10 @@ length is the tree depth for `total_leaves`.
 
 ## Attribution
 
-The reward split comes from the history of one LP token (`lpUnit`) between
-`fromSlot` and `toSlot`, both included. A holder is a payment key hash and a
-stake key hash, as in the leaf.
+The reward split comes from the history of one LP token (`lpUnit`) over the
+inclusive slot window `[fromSlot, toSlot]`. A holder is a payment key hash and
+a stake key hash, as in the leaf. Every campaign manifest sets an
+`attributionVersion` (omitted means `1`).
 
 For each transaction that moves the LP token, the off-chain code compares the
 LP each holder puts in with the LP each holder gets back:
@@ -78,16 +79,46 @@ LP each holder puts in with the LP each holder gets back:
 - Any other transfer adds to `transferredOut` for the holders that end with
   less LP than they started with. Nobody is credited for LP they receive.
 
-`net = max(0, minted - burned - transferredOut)` and
-`amount = budget * net / sum(net)`, rounded down. A holder with an amount of
-zero gets no leaf. Leaves are sorted by payment key hash, then stake key hash,
-and indexed from 0. The rounding dust stays in the campaign and goes back to
-the sponsor with the refund.
+### Version 1 (`attributionVersion: 1`, net mint)
+
+`net = max(0, minted - burned - transferredOut)` inside `[fromSlot, toSlot]`
+and `amount = budget * net / sum(net)`, rounded down. A holder with an amount
+of zero gets no leaf. Leaves are sorted by payment key hash, then stake key
+hash, and indexed from 0. The rounding dust stays in the campaign and goes back
+to the sponsor with the refund.
 
 Example, from the current preprod campaign with 100 ADA: wallet A mints 600 LP.
 Wallet B mints 400, burns 100 and sends 50 to another wallet. The nets are 600
 and 250, so A gets 70.588235 ADA and B gets 29.411764 ADA. The wallet that
 received the 50 LP gets no credit for it.
+
+### Version 2 (`attributionVersion: 2`, time-weighted)
+
+Version 2 keeps the same anti-gaming rules (only minted LP counts; burns and
+outgoing transfers subtract from the slot they occur; received transfers earn
+nothing) and weights each holder's counted LP balance by the number of slots
+held inside `[fromSlot, toSlot]`:
+
+- Counted balance from events before `fromSlot` carries into `fromSlot`.
+- At each slot `s` in `[fromSlot, toSlot]` with an event, the previous counted
+  balance is multiplied by `s - cursor`, then updated to `max(0, balance + delta)`.
+- After the last event, the remaining counted balance is multiplied by
+  `(toSlot + 1) - cursor`.
+- Optional `minRewardPerLeaf`: holders whose share is below `minRewardPerLeaf`
+  (or rounds to zero) are dropped from the lowest weight up and their weight is
+  redistributed before final floor division.
+- `amount = budget * weight / sum(weight)`, rounded down (all `bigint`, no
+  floating point). Same leaf sort and indexing as v1; dust stays for the refund.
+
+Worked example (`budget = 100 ADA`, window `[100, 199]`, 100 slots):
+- Wallet A mints `600 LP` at slot `100` and holds until slot `199`:
+  `weight = 600 * 100 = 60,000`.
+- Wallet B mints `600 LP` at slot `198` (1 slot before `toSlot`) and holds
+  through slot `199` (2 slots): `weight = 600 * 2 = 1,200`.
+- Total weight = `61,200`. A receives `100,000,000 * 60,000 / 61,200 =
+  98,039,215` lovelace (`98.04 ADA`); B receives `1,960,784` lovelace (`1.96 ADA`).
+- If both hold from `fromSlot` through `toSlot`, v2 produces the exact same
+  split as v1.
 
 ## Transactions
 
@@ -183,12 +214,11 @@ parameters: the list of signer key hashes and a threshold.
   the sponsor must not publish.
 - ADA or tokens sent to the campaign address without the campaign NFT are
   locked forever. They do not affect the campaign.
-- Attribution counts LP mints, burns and outgoing transfers inside the slot
-  window. It does not weigh time: LP minted one slot before `toSlot` counts
-  the same as LP held for the whole window. LP bought second-hand earns
-  nothing, and LP sent to a script, such as a farm, counts as sent away. The
-  split is reproducible from the chain, and the sponsor can veto a root that
-  looks gamed. Time weighting is a next step.
+- Attribution v1 counts net LP mints, burns and outgoing transfers inside the
+  slot window without time-weighting. Attribution v2 (`attributionVersion: 2`)
+  weights counted LP by slots held so minting right before `toSlot` cannot
+  capture a full-window share. In both versions, LP bought second-hand earns
+  nothing and LP sent to a script, such as a farm, counts as sent away.
 - The off-chain code refuses a mint or burn transaction that moves LP through
   a script address, or that moves other LP in the same transaction.
 - A reward leaf holds a key stake credential or none. An address with a

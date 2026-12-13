@@ -71,7 +71,21 @@ export function formatAda(amount: bigint): string {
 export function formatShare(part: bigint, total: bigint): string {
   if (total === 0n) return "0%";
   const tenths = (part * 1000n) / total;
-  return `${(Number(tenths) / 10).toFixed(1)}%`;
+  return `${tenths / 10n}.${tenths % 10n}%`;
+}
+
+export function shareWidth(part: bigint, total: bigint): string {
+  if (total === 0n || part <= 0n) return "0%";
+  const bps = (part * 10_000n) / total;
+  const clamped = bps > 10_000n ? 10_000n : bps;
+  return `${clamped / 100n}.${(clamped % 100n).toString().padStart(2, "0")}%`;
+}
+
+export function formatBigInt(value: bigint): string {
+  const neg = value < 0n;
+  const digits = (neg ? -value : value).toString();
+  const grouped = digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return neg ? `-${grouped}` : grouped;
 }
 
 export function shorten(value: string, head = 10, tail = 6): string {

@@ -8,7 +8,7 @@ import { builder } from "./scenario-builder.js";
 import { el } from "./dom.js";
 import { example, presets, stepsFor, titles, type Preset } from "./scenario-presets.js";
 import { split, type Scenario } from "./scenario-engine.js";
-import { campaignHref } from "./nav.js";
+import { campaignHref, OVERVIEW_HREF } from "./nav.js";
 import { ada, holderName, holderOfKey } from "./lab-format.js";
 import { flash, reveal } from "./lab-flash.js";
 import { resultPanel } from "./lab-result.js";
@@ -23,6 +23,15 @@ type LabCampaign = {
 
 const PRESET_ORDER = Object.keys(presets) as Preset[];
 export const LAB_BANNER = "Simulation. Nothing here touches the chain.";
+export const LAB_INTRO = "Try the protocol with made-up numbers. Nothing here touches the chain.";
+export const INTRO_KEY = "lab-intro";
+
+/** The three examples the intro offers, each answering one question a newcomer has. */
+export const INTRO_EXAMPLES: { preset: Preset; title: string; question: string }[] = [
+  { preset: "late", title: "Early vs late holder", question: "Who earns more: the holder who came early or the one who came late?" },
+  { preset: "dispute", title: "A holder disputes the split", question: "What happens to claims and to the bond when someone says the split is wrong?" },
+  { preset: "throughput", title: "16,000 holders claiming at once", question: "How long do 16,000 claims take with one output, and with 16 shards?" },
+];
 
 export type ScenariosOptions = {
   client?: CampaignClient;
@@ -46,17 +55,46 @@ export function mountScenarios(app: HTMLElement, options: ScenariosOptions = {})
 
   // Left: presets. Center: the story. Right: the result.
   const choices = el("div", { className: "scenario-choices", role: "group", ariaLabel: "Scenario presets" });
-  const tour = el("aside", { className: "lab-tour" }, [
-    el("p", { textContent: "Pick a preset, step through it, then drag the markers to see both splits change." }),
+  const left = el("nav", { className: "lab-presets", ariaLabel: "Presets" }, [el("h2", { textContent: "All examples" }), choices]);
+
+  // Intro: what this is, three steps, three examples. Dismissed once, it stays hidden.
+  const introClose = el("button", { type: "button", className: "btn secondary small intro-close", textContent: "Hide intro" });
+  const exampleCards = INTRO_EXAMPLES.map((item) => {
+    const card = el("button", { type: "button", className: "intro-example" }, [
+      el("span", { className: "intro-example-title", textContent: item.title }),
+      el("span", { className: "intro-example-question", textContent: item.question }),
+    ]);
+    card.dataset.preset = item.preset;
+    return card;
+  });
+  const intro = el("section", { className: "lab-intro", id: "lab-intro", ariaLabelledby: "lab-intro-title" } as Partial<HTMLElement>, [
+    el("div", { className: "intro-head" }, [el("h2", { id: "lab-intro-title", textContent: LAB_INTRO }), introClose]),
+    el("ol", { className: "intro-steps" }, [
+      el("li", { textContent: "Pick an example" }),
+      el("li", { textContent: "Change the numbers" }),
+      el("li", { textContent: "See who gets paid and why" }),
+    ]),
+    el("div", { className: "intro-examples" }, exampleCards),
   ]);
-  const dismiss = el("button", { type: "button", className: "btn secondary small", textContent: "Got it" });
-  dismiss.onclick = () => {
-    tour.remove();
-    localStorage.setItem("scenario-tour", "seen");
+  const whatIsThis = el("button", { type: "button", className: "link-button", textContent: "What is this?" });
+  whatIsThis.setAttribute("aria-controls", "lab-intro");
+  const showIntro = (shown: boolean) => {
+    intro.hidden = !shown;
+    whatIsThis.hidden = shown;
+    whatIsThis.setAttribute("aria-expanded", String(shown));
   };
-  tour.append(dismiss);
-  const left = el("nav", { className: "lab-presets", ariaLabel: "Presets" }, [el("h2", { textContent: "Presets" }), choices]);
-  if (localStorage.getItem("scenario-tour") !== "seen") left.append(tour);
+  showIntro(localStorage.getItem(INTRO_KEY) !== "hidden");
+  introClose.onclick = () => {
+    localStorage.setItem(INTRO_KEY, "hidden");
+    showIntro(false);
+    whatIsThis.focus();
+  };
+  whatIsThis.onclick = () => {
+    localStorage.removeItem(INTRO_KEY);
+    showIntro(true);
+    reveal(intro);
+    introClose.focus();
+  };
 
   const storyCampaign = el("p", { className: "story-campaign" });
   const storyTitle = el("h2", { className: "story-title" });
@@ -77,8 +115,10 @@ export function mountScenarios(app: HTMLElement, options: ScenariosOptions = {})
     el("div", { className: "lab-banner", role: "note" }, [el("span", { className: "lab-badge", textContent: "Simulation" }), LAB_BANNER]),
     el("div", { className: "lab-top" }, [
       el("a", { href: campaignHref(location.search), textContent: "Back to campaign" }),
-      el("h1", { textContent: "Scenario lab" }),
+      el("h1", { textContent: "Scenario lab: see who gets paid, and why" }),
+      whatIsThis,
     ]),
+    intro,
     campaignBar,
     el("div", { className: "lab-grid" }, [left, center, result.panel]),
   ]);
@@ -136,6 +176,21 @@ export function mountScenarios(app: HTMLElement, options: ScenariosOptions = {})
     presetButtons.set(key, button);
     choices.append(button);
   }
+
+  for (const card of exampleCards) {
+    card.onclick = () => {
+      presetButtons.get(card.dataset.preset as Preset)?.click();
+      reveal(result.panel);
+      flash(result.panel.querySelector(".result-answer"));
+    };
+  }
+
+  const makeReal = el("button", { type: "button", className: "btn small", textContent: "Make it real: Deploy to preprod" });
+  makeReal.onclick = () => deployButton.click();
+  result.exits.replaceChildren(
+    ...(options.client?.createCampaign ? [makeReal] : []),
+    el("a", { className: "btn secondary small", href: OVERVIEW_HREF, textContent: "Back to overview" }),
+  );
 
   let playback: ReturnType<typeof timeline> | undefined;
 

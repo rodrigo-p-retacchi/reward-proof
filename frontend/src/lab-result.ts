@@ -34,6 +34,26 @@ export function v1Line(entry: Entry | undefined, totalNet: bigint): string {
 }
 
 /**
+ * One plain sentence that answers "who gets paid and why", built from the same
+ * numbers as the table: "Alice gets 19.80 ADA because they held 99% of all LP-time."
+ */
+export function plainAnswer(scenario: Scenario): string {
+  const v1 = split(scenario, 1);
+  const v2 = split(scenario, 2);
+  const eligible = v2.breakdown.filter((entry) => entry.eligible && entry.amount > 0n);
+  if (eligible.length === 0) return "Nobody gets paid yet: no LP was held during the window.";
+  const totalWeight = eligible.reduce((sum, entry) => sum + (entry.weight ?? 0n), 0n);
+  const top = [...eligible].sort((a, b) => (b.amount > a.amount ? 1 : b.amount < a.amount ? -1 : 0))[0]!;
+  const holder = holderOfKey(top.pkh);
+  const name = holderName(holder);
+  const share = percent(top.weight ?? 0n, totalWeight);
+  if (eligible.length === 1) return `${name} gets all ${ada(top.amount)}, because nobody else held LP during the window.`;
+  const byNet = v1.breakdown.find((entry) => holderOfKey(entry.pkh) === holder);
+  const tail = byNet && byNet.amount !== top.amount ? ` Counting only LP added, they would get ${ada(byNet.amount)}.` : "";
+  return `${name} gets ${ada(top.amount)} because they held ${share} of all LP-time.${tail}`;
+}
+
+/**
  * The result of a simulated campaign: both splits side by side with one line
  * that explains each amount, the two roots, the campaign balance and who can
  * still claim at the current step. update() patches it in place and
@@ -44,18 +64,29 @@ export function resultPanel() {
   const rows = el("div", { className: "result-rows" });
   const roots = el("div", { className: "scenario-comparison" });
   const rootNote = el("p", { className: "root-note" });
+  const answer = el("p", { className: "result-answer", ariaLive: "polite" });
+  const exits = el("div", { className: "result-exits" });
+  const technical = el("details", { className: "lab-tech" }, [
+    el("summary", {}, [
+      el("span", { className: "tech-title", textContent: "Technical view" }),
+      el("span", { className: "tech-line", textContent: "The fingerprint each split leaves on-chain." }),
+    ]),
+    el("p", { className: "hint", textContent: "Each split is committed as a Merkle root: a 32-byte hash of every holder's leaf. The dots above are the claim bitmap, one bit per leaf." }),
+    roots,
+    rootNote,
+  ]);
   const panel = el("aside", { className: "lab-result", ariaLabel: "Simulation result" }, [
-    el("h2", { textContent: "Result" }),
+    el("h2", { textContent: "Who gets paid" }),
+    answer,
     balance,
     el("div", { className: "result-head", ariaHidden: "true" }, [
       el("span", { textContent: "Holder" }),
-      el("span", { textContent: "v1 (net LP)" }),
-      el("span", { textContent: "v2 (LP × time)" }),
+      el("span", { textContent: "By LP added", title: "Attribution v1: net LP minted" }),
+      el("span", { textContent: "By LP × time", title: "Attribution v2: LP held × time held" }),
     ]),
     rows,
-    el("h3", { textContent: "Roots" }),
-    roots,
-    rootNote,
+    technical,
+    exits,
   ]);
   let last = new Map<string, string>();
 
@@ -77,6 +108,7 @@ export function resultPanel() {
     const totalNet = v1.breakdown.filter((e) => e.eligible).reduce((sum, e) => sum + e.net, 0n);
     const leafOf = new Map(v2.leaves.map((leaf) => [holderOfKey(leaf.pkh), leaf.index]));
 
+    changedText("answer", answer, plainAnswer(scenario));
     const amount = step?.balance ?? BigInt(scenario.budget);
     if (!balance.firstChild) {
       balance.append(el("span", { className: "label", textContent: "" }), el("strong"));
@@ -125,7 +157,7 @@ export function resultPanel() {
     }
     const extra = scenario.holders - shown;
     if (extra > 0) {
-      const text = `${extra} more holders, ${v2.leaves.filter((leaf) => step && safeIsSet(step.bitmap, leaf.index)).length} of ${v2.leaves.length} leaves claimed`;
+      const text = `${extra} more holders, ${v2.leaves.filter((leaf) => step && safeIsSet(step.bitmap, leaf.index)).length} of ${v2.leaves.length} claimed`;
       rows.append(el("p", { className: "result-more hint", textContent: text }));
     }
 
@@ -152,7 +184,7 @@ export function resultPanel() {
     last = next;
   }
 
-  return { panel, update };
+  return { panel, update, exits };
 }
 
 function safeIsSet(bitmap: string, index: number): boolean {

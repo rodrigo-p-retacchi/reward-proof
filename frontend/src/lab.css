@@ -162,19 +162,6 @@ body.lab-mode {
   line-height: 1.4;
 }
 
-.lab-tour {
-  margin-top: var(--s4);
-  padding: var(--s3) var(--s4);
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-sm);
-  color: var(--muted);
-  font-size: 13px;
-}
-
-.lab-tour p {
-  margin: 0 0 var(--s2);
-}
-
 /* Center: the story. */
 .lab-story {
   display: grid;
@@ -770,4 +757,171 @@ body.lab-mode {
   font-size: 12px;
   font-weight: 500;
   border-radius: 6px;
+}
+
+/* Intro: one line, three steps, three examples. */
+.lab-intro {
+  margin: 0 0 var(--s5);
+  padding: var(--s5);
+  border: 1px solid rgba(139, 92, 246, 0.35);
+  border-radius: var(--radius-sm);
+  background: rgba(139, 92, 246, 0.07);
+}
+
+.intro-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s4);
+}
+
+.intro-head h2 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.35;
+}
+
+.intro-close {
+  flex: none;
+}
+
+.intro-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s5);
+  margin: var(--s3) 0 var(--s4);
+  padding: 0;
+  list-style: none;
+  counter-reset: intro;
+  color: var(--muted);
+}
+
+.intro-steps li {
+  counter-increment: intro;
+}
+
+.intro-steps li::before {
+  content: counter(intro);
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-right: var(--s2);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: #ddd0ff;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.intro-examples {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s3);
+}
+
+.intro-example {
+  display: grid;
+  gap: var(--s1);
+  padding: var(--s4);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.intro-example:hover,
+.intro-example:focus-visible {
+  border-color: var(--accent);
+}
+
+.intro-example:focus-visible,
+.link-button:focus-visible,
+.lab-tech summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.intro-example-title {
+  font-weight: 700;
+}
+
+.intro-example-question {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #c4b5fd;
+  font: inherit;
+  font-size: 14px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* Result: the plain answer first, the technical view folded. */
+.result-answer {
+  margin: 0 0 var(--s4);
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.lab-tech {
+  margin-top: var(--s4);
+  border-top: 1px solid var(--border);
+  padding-top: var(--s3);
+}
+
+.lab-tech summary {
+  display: grid;
+  gap: 2px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.lab-tech summary::-webkit-details-marker {
+  display: none;
+}
+
+.lab-tech .tech-title {
+  font-weight: 700;
+}
+
+.lab-tech .tech-title::after {
+  content: " +";
+  color: var(--muted);
+}
+
+.lab-tech[open] .tech-title::after {
+  content: " −";
+}
+
+.lab-tech .tech-line {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.result-exits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin-top: var(--s4);
+}
+
+@media (max-width: 860px) {
+  .intro-examples {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .intro-head {
+    flex-direction: column;
+  }
 }

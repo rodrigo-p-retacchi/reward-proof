@@ -42,11 +42,24 @@ describe("readableError with provider responses", () => {
 describe("refused transactions", () => {
   const hash = "e7".repeat(32);
 
-  it("explains a known ledger reason in plain words and keeps the raw reason", () => {
+  it("explains a known ledger reason in plain words without the raw reply", () => {
     const text = readableError(new Error(`Transaction ${hash} was not accepted. the ledger refused the transaction Ledger reason: OutsideValidityInterval`));
     expect(text).toContain("The network refused the transaction, so nothing was spent.");
     expect(text).toContain("expired before it reached the network");
-    expect(text).toContain("Network reason: OutsideValidityInterval");
+    expect(text).not.toContain("Network reason");
+  });
+
+  it("hides the raw JSON when a wallet coin was already spent", () => {
+    const raw = `{"data":{"error":"Bad Request","message":"{\\"error\\":[\\"ConwayUtxowFailure (UtxoFailure (BadInputsUTxO (NonEmptySet ...)))\\"]}","status_code":400},"headers":{"cf-ray":"x"}}`;
+    const text = readableError(new Error(`Transaction ${hash} was not accepted. the ledger refused the transaction Ledger reason: ${raw}`));
+    expect(text).toContain("was already used. Wait for your last transaction to confirm");
+    expect(text).not.toMatch(/headers|cf-ray|status_code|\{/);
+  });
+
+  it("shortens an unknown ledger reason to its error names", () => {
+    const text = readableError(new Error(`Transaction ${hash} was not accepted. the ledger refused the transaction Ledger reason: {"x":"ConwayUtxowFailure (SomeNewFailure 1)","headers":{}}`));
+    expect(text).toContain("Network reason: ConwayUtxowFailure, SomeNewFailure");
+    expect(text).not.toContain("headers");
   });
 
   it("says when the network gave no reason", () => {

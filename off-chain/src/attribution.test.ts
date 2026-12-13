@@ -393,6 +393,11 @@ describe("attribute v2 (time-weighted)", () => {
     expect(v2).toEqual(v1);
   });
 
+  it("uses the original denominator for floor-to-zero shares without a minimum", () => {
+    const events = [event(1, [holder(A, 9n), holder(B, 1n)])];
+    expect(attribute(events, { fromSlot:1, toSlot:1, budget:2n, version:2 }).map(x => x.amount)).toEqual([1n]);
+  });
+
   it("drops leaves below minRewardPerLeaf and redistributes before rounding", () => {
     const events = [
       event(100, [holder(A, 600n), holder(B, 390n), holder(C, 10n)]),

@@ -84,7 +84,7 @@ function allocateWeighted<T extends { weight: bigint }>(
       if (item.weight < minWeight) minWeight = item.weight;
     }
     const smallest = (budget * minWeight) / totalWeight;
-    if (smallest >= threshold) break;
+    if (minReward === 0n || smallest >= threshold) break;
     active = active.filter((item) => item.weight !== minWeight);
   }
 

@@ -141,6 +141,13 @@ export async function discoverCampaignsFromChain(
   return parseDiscoveredUtxos(rows, policyId);
 }
 
+/** Test deploys left half-way on preprod. They stay on chain; the selector just does not list them. */
+export const HIDDEN_CAMPAIGNS: ReadonlySet<string> = new Set([
+  "d4bd16efca44e9db9cd2b07b75ab164ed725cfae1c5b95f759e1218fe88f1bfe",
+  "574ea83592ecf3d7e5165521b43728dfd66089347afaafd64c30389fb405b68c",
+  "e78d073b8d23b7adb507a3a5b1ae472b1097c4dbae3c3695585554880f67adc5",
+]);
+
 export function mergeCampaignChoices(
   deployment: PreprodDeployment,
   discovered: DiscoveredCampaign[],
@@ -166,14 +173,14 @@ export function mergeCampaignChoices(
     choices.push({ id: entry.id, label: entry.label });
   }
 
-  // Campaigns found on chain show only when this browser created them or the URL asks for one:
-  // anyone can lock a campaign at the script address, and stray test deploys would crowd the list.
+  // Every campaign found on chain is listed for everyone, except the few stray test deploys in HIDDEN_CAMPAIGNS.
+  // A link that opens one of those directly still lists it.
   const mineLabels = new Map((visible.mine ?? []).map((entry) => [entry.campaignId.toLowerCase(), entry.label]));
   const selected = visible.selected?.trim().toLowerCase() || null;
   for (const item of discovered) {
     const key = item.campaignId.toLowerCase();
     if (seen.has(key)) continue;
-    if (!mineLabels.has(key) && key !== selected) continue;
+    if (HIDDEN_CAMPAIGNS.has(key) && key !== selected) continue;
     seen.add(key);
     const pendingMatch = pendingById.get(key);
     const label =

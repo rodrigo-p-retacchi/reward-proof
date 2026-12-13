@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { datumToData, shardedDatumToData, type CampaignDatum, type ShardedDatum } from "reward-proof-off-chain";
 
 import type { PreprodDeployment } from "./deployment.js";
-import { discoverCampaignsFromChain, mergeCampaignChoices, parseDiscoveredShardedUtxos, parseDiscoveredUtxos, type AddressUtxoRow } from "./discovery.js";
+import { discoverCampaignsFromChain, HIDDEN_CAMPAIGNS, mergeCampaignChoices, parseDiscoveredShardedUtxos, parseDiscoveredUtxos, type AddressUtxoRow } from "./discovery.js";
 import {
   buildDeployCommand,
   loadMyDeploys,
@@ -173,7 +173,7 @@ describe("on-chain campaign discovery", () => {
       },
     ];
 
-    const choices = mergeCampaignChoices(seedDeployment, discovered, pending, { selected: CHAIN_NEW_ID });
+    const choices = mergeCampaignChoices(seedDeployment, discovered, pending);
     expect(choices.map((c) => c.id)).toEqual([SEED_ID, CHAIN_NEW_ID, PENDING_ID]);
     expect(choices[0]!.label).toBe("Active · quorum + veto (6df71a2d…)");
     expect(choices[1]!.label).toBe("On-chain · Funded (99999999…)");
@@ -280,24 +280,24 @@ describe("on-chain campaign discovery", () => {
   });
 
   describe("which on-chain campaigns the selector shows", () => {
-    const strayId = "55".repeat(32);
+    const strayId = [...HIDDEN_CAMPAIGNS][0]!;
+    const otherId = "55".repeat(32);
     const mineId = "66".repeat(32);
-    const discovered = [strayId, mineId].map((campaignId) => ({ campaignId, phase: { kind: "funded" as const }, sharded: false }));
+    const discovered = [strayId, otherId, mineId].map((campaignId) => ({ campaignId, phase: { kind: "funded" as const }, sharded: false }));
 
-    it("hides campaigns found on chain that nobody asked for", () => {
+    it("lists campaigns created from any browser, but not the hidden test deploys", () => {
       const choices = mergeCampaignChoices(seedDeployment, discovered as never, []);
-      expect(choices.map((c) => c.id)).toEqual([SEED_ID]);
+      expect(choices.map((c) => c.id)).toEqual([SEED_ID, otherId, mineId]);
     });
 
-    it("shows campaigns created from this browser with the name given at deploy time", () => {
+    it("uses the name given at deploy time for campaigns created from this browser", () => {
       const choices = mergeCampaignChoices(seedDeployment, discovered as never, [], { mine: [{ campaignId: mineId, label: "LP rewards Dec 13" }] });
-      expect(choices.map((c) => c.id)).toEqual([SEED_ID, mineId]);
-      expect(choices[1]!.label).toBe("LP rewards Dec 13");
+      expect(choices.find((c) => c.id === mineId)!.label).toBe("LP rewards Dec 13");
     });
 
-    it("shows a hidden campaign when the URL opens it", () => {
+    it("lists a hidden campaign when the URL opens it", () => {
       const choices = mergeCampaignChoices(seedDeployment, discovered as never, [], { selected: strayId.toUpperCase() });
-      expect(choices.map((c) => c.id)).toEqual([SEED_ID, strayId]);
+      expect(choices.map((c) => c.id)).toContain(strayId);
     });
 
     it("remembers a deploy after it is indexed, and the record survives pruning", () => {

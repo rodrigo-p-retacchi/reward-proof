@@ -1093,13 +1093,27 @@ fieldset [hidden] { display:none; }
 .deploy-field {
   display: grid;
   gap: 6px;
+  min-width: 0;
   margin-bottom: var(--s3);
 }
 
 .deploy-terms {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: var(--s3);
+}
+
+.deploy-dialog .field,
+.deploy-dialog input,
+.deploy-dialog select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.deploy-terms .deploy-field {
+  margin-bottom: 0;
 }
 
 .deploy-signers {
@@ -1113,6 +1127,7 @@ fieldset [hidden] { display:none; }
   grid-template-columns: 32px minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--s2);
+  min-width: 0;
 }
 
 .deploy-errors {

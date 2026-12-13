@@ -925,3 +925,9 @@ body.lab-mode {
     flex-direction: column;
   }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .flash {
+    transition: none;
+  }
+}

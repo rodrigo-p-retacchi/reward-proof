@@ -3,6 +3,7 @@ import { explorerAddressUrl, explorerTxUrl, type CampaignClient, type Overview }
 import { downloadText, evidenceJson, makeEvidence } from "./evidence.js";
 import { campaignName, campaignOptionText, formatAda, formatBigInt, formatCountdown, formatDateTime, formatShare, readableError, shareWidth, shorten } from "./format.js";
 import { hashChip } from "./hash-chip.js";
+import { scrollBehavior } from "./motion.js";
 import { readOpenSections, techSection, writeOpenSections, type SectionId } from "./tech-sections.js";
 import { canClaim, canPublish, canRefund, canVeto, isOperator, isSponsor, statusOf, STEPS, type Availability } from "./rules.js";
 import { el } from "./dom.js";
@@ -169,7 +170,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     verifyResult,
   );
 
-  const claimInput = el("input", { type: "text", className: "field mono", placeholder: "Paste a claim transaction hash", spellcheck: false });
+  const claimInput = el("input", { type: "text", className: "field mono", placeholder: "Paste a claim transaction hash", spellcheck: false, ariaLabel: "Claim transaction hash" });
   const claimCheckButton = el("button", { className: "btn", textContent: "Check this claim" });
   const claimCheckAction = actionButton(claimCheckButton);
   const trackedActions = [claimAction, verifyAction, claimCheckAction, publishAction];
@@ -353,7 +354,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     button.addEventListener("click", () => {
       claimInput.value = txHash;
       openSection("check-claim");
-      claimCheckCard.scrollIntoView({ behavior: "smooth", block: "center" });
+      claimCheckCard.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
       void runClaimCheck();
     });
     return button;
@@ -376,7 +377,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     check.addEventListener("click", () => {
       claimInput.value = txHash;
       openSection("check-claim");
-      claimCheckCard.scrollIntoView({ behavior: "smooth", block: "center" });
+      claimCheckCard.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
       void runClaimCheck();
     });
     target.replaceChildren(
@@ -606,7 +607,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
   verifyButton.addEventListener("click", runVerify);
   verifyHero.addEventListener("click", () => {
     openSection("split");
-    verifyCard.scrollIntoView({ behavior: "smooth", block: "center" });
+    verifyCard.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
     runVerify();
   });
 
@@ -1345,7 +1346,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
     }
     if (!disputeControls.hidden && !disputeButton.disabled) {
       show("Dispute the split", null, () => {
-        disputeControls.scrollIntoView({ behavior: "smooth", block: "center" });
+        disputeControls.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
         disputeReasonInput.focus();
       });
       return;

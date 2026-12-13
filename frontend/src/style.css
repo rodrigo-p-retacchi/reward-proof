@@ -1529,3 +1529,23 @@ th {
 .tech-intro {
   margin-bottom: var(--s2);
 }
+
+/* Every control shows where the keyboard is, even ones without their own focus style. */
+:where(button, summary, select, input, textarea, a, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

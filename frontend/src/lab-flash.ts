@@ -1,3 +1,5 @@
+import { scrollBehavior } from "./motion.js";
+
 /** Highlights an element for one second so a click shows its effect in place. */
 export const FLASH_MS = 1000;
 
@@ -14,5 +16,5 @@ export function flash(node: Element | null | undefined): void {
 
 /** Scrolls a changed element into view only as far as needed. */
 export function reveal(node: Element | null | undefined): void {
-  (node as HTMLElement | null | undefined)?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  (node as HTMLElement | null | undefined)?.scrollIntoView?.({ block: "nearest", behavior: scrollBehavior() });
 }

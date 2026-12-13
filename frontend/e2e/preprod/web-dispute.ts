@@ -156,6 +156,7 @@ try {
   await page.getByRole("button", { name: "Refresh" }).click().catch(() => {});
   await page.waitForTimeout(10_000);
   const reason = page.getByPlaceholder("Reason for dispute (hashed on chain)");
+  await page.waitForFunction(() => !(document.querySelector("input[placeholder^=\"Reason for dispute\"]") as HTMLInputElement | null)?.disabled, null, { timeout: 300_000, polling: 3_000 });
   await reason.scrollIntoViewIfNeeded();
   const before = (await page.locator("body").innerText()).match(/bond[^\n]{0,80}/i)?.[0] ?? "";
   const bondLabel = await page.locator(".dispute-open-wrap button").innerText();

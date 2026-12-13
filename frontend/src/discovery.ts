@@ -146,6 +146,10 @@ export const HIDDEN_CAMPAIGNS: ReadonlySet<string> = new Set([
   "d4bd16efca44e9db9cd2b07b75ab164ed725cfae1c5b95f759e1218fe88f1bfe",
   "574ea83592ecf3d7e5165521b43728dfd66089347afaafd64c30389fb405b68c",
   "e78d073b8d23b7adb507a3a5b1ae472b1097c4dbae3c3695585554880f67adc5",
+  // Created from the web before its split could be recomputed by other browsers; their claims fail.
+  "197c380c00c8013acb705ec85325bc811f76bdf6a5e0802500a479d1b6e8d596",
+  "83ae5902eb4b3f9952ac00ea46dfed048b26be7f89c86661494feff4bca4e8e6",
+  "2f1fc0ad2d4b47d557bfa36231cfbb4f8f1f3d1958854cf2fe0ac9b3d6458c77",
 ]);
 
 export function mergeCampaignChoices(

@@ -19,13 +19,17 @@ export function rewardRows(leaves: RewardLeaf[], datum: CampaignDatum, networkId
 }
 
 export function newlyClaimed(prev: CampaignDatum, next: CampaignDatum): number | null {
+  if (prev.claimed.length !== next.claimed.length) return null;
+  let added: number | null = null;
   const bits = next.claimed.length * 4;
   for (let index = 0; index < bits; index++) {
-    if (bitmapIsSet(next.claimed, index) && !(index < prev.claimed.length * 4 && bitmapIsSet(prev.claimed, index))) {
-      return index;
-    }
+    const before = bitmapIsSet(prev.claimed, index);
+    const after = bitmapIsSet(next.claimed, index);
+    if (before === after) continue;
+    if (before || added !== null) return null;
+    added = index;
   }
-  return null;
+  return added;
 }
 
 export function describeStep(prev: CampaignDatum | null, next: CampaignDatum | null): string {

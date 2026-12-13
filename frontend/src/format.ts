@@ -54,6 +54,7 @@ function rawError(error: unknown): string | null {
 
 export function formatDateTime(ms: number): string {
   return new Date(ms).toLocaleString(undefined, {
+    timeZone: "UTC", timeZoneName: "short", year: "numeric",
     day: "numeric",
     month: "short",
     hour: "2-digit",

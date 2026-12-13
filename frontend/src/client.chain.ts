@@ -160,6 +160,8 @@ export function recomputeRoot(
     recomputed,
     leaves: leaves.length,
     publishedLeaves: datum.phase.totalLeaves,
+    publishedTotal: datum.phase.totalAmount,
+    computedTotal: total,
     matches: recomputed === datum.phase.root && total === datum.phase.totalAmount && leaves.length === datum.phase.totalLeaves,
     breakdown: breakdownRows(manifest),
   };
@@ -323,10 +325,14 @@ export class ChainCampaignClient implements CampaignClient {
       rewards,
       historyStatus,
       activity: cleanActivity,
+      outputRef: `${utxo.input.txHash}#${utxo.input.outputIndex}`,
+      campaignUnit: base.contract.scripts.policyId + deployment.campaignId,
       contractAddress: base.contract.scripts.address,
       attribution: {
         lpUnit: attribution.lpUnit,
         events: attribution.events.length,
+        eventHashes: attribution.events.map(event => event.txHash),
+        includeTransfers: attribution.includeTransfers ?? true,
         fromSlot: attribution.fromSlot,
         toSlot: attribution.toSlot,
         version,
@@ -370,7 +376,7 @@ export class ChainCampaignClient implements CampaignClient {
       campaignAddress: contract.scripts.address,
       campaignPolicy: contract.scripts.policyId,
       receiptPolicy: contract.scripts.receiptPolicyId,
-      rows: attributedLeaves(attribution).map(leaf => ({ ...leaf, address: addressOf(leaf), claimed: false })),
+      rows: attributedLeaves(attribution).map(leaf => ({ ...leaf, address: addressOf(leaf, PREPROD_NETWORK_ID), claimed: false })),
     });
   }
 

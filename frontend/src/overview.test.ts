@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CampaignDatum } from "reward-proof-off-chain";
-import { describeStep, rewardRows, shorten } from "./overview.js";
+import { describeStep, newlyClaimed, rewardRows, shorten } from "./overview.js";
 
 function datum(phase: CampaignDatum["phase"], claimed = ""): CampaignDatum {
   return {
@@ -31,6 +31,11 @@ describe("describeStep", () => {
     expect(describeStep(proposed("00"), proposed("40"))).toBe("Reward claimed (leaf 1)");
     expect(describeStep(proposed("40"), null)).toBe("Refunded to the sponsor");
   });
+});
+
+it("requires exactly one bitmap addition and no removals", () => {
+  expect(newlyClaimed(proposed("00"), proposed("c0"))).toBeNull();
+  expect(newlyClaimed(proposed("80"), proposed("40"))).toBeNull();
 });
 
 describe("rewardRows", () => {

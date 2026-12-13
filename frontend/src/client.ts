@@ -54,6 +54,8 @@ export type BreakdownRow = {
 export type CampaignChoice = { id: string; label: string };
 
 export type Overview = {
+  outputRef?: string;
+  campaignUnit?: string;
   campaign: Campaign;
   operator: Operator;
   total: bigint | null;
@@ -63,6 +65,8 @@ export type Overview = {
   contractAddress: string;
   attribution: {
     lpUnit: string;
+    eventHashes?: string[];
+    includeTransfers?: boolean;
     events: number;
     fromSlot: number;
     toSlot: number;
@@ -78,6 +82,8 @@ export type RootCheck = {
   matches: boolean;
   leaves?: number;
   publishedLeaves?: number;
+  publishedTotal?: bigint;
+  computedTotal?: bigint;
   breakdown?: BreakdownRow[];
 };
 

@@ -278,6 +278,10 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
       try {
         const next = await client.getOverview();
         if (generation !== requestGeneration || (selectedId && next.campaign.id !== selectedId)) return;
+        if (state.overview?.outputRef !== next.outputRef) {
+          verifyResult.replaceChildren();
+          claimCheckResult.replaceChildren();
+        }
         state.overview = next;
         state.loadError = null;
       } catch (error) {
@@ -345,17 +349,18 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
   function runVerify(): void {
     void run("verify", verifyResult, async () => {
       showLoading(verifyResult, "Reading the chain and recomputing the root…");
-      const { published, recomputed, matches, leaves, publishedLeaves, breakdown } = await client.verifyRoot();
+      const { published, recomputed, matches, leaves, publishedLeaves, publishedTotal, computedTotal, breakdown } = await client.verifyRoot();
       const attribution = state.overview?.attribution;
       const unit = state.overview?.campaign.rewardUnit ?? "lovelace";
       verifyResult.className = `result ${matches ? "ok success" : "bad error"}`;
       verifyResult.replaceChildren(
         el("div", { className: "verdict" }, [
           el("span", { className: "icon", textContent: matches ? "✓" : "✕" }),
-          matches ? "The published root matches" : "The roots do not match",
+          matches ? "The published root matches" : "The published split differs",
         ]),
         el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Published on chain" }), el("span", { className: "hash", textContent: published })]),
         el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Recomputed in your browser" }), el("span", { className: "hash", textContent: recomputed })]),
+        ...(publishedTotal === undefined || computedTotal === undefined ? [] : [el("p", { textContent: `Amount on chain / recomputed: ${publishedTotal} / ${computedTotal} in base units` })]),
         ...(leaves !== undefined && publishedLeaves !== undefined
           ? [el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Leaves on chain / recomputed" }), el("span", { textContent: `${publishedLeaves} / ${leaves}` })])]
           : []),
@@ -447,6 +452,8 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
           { className: "checks" },
           found.checks.map((check) => el("li", { className: check.passed ? "pass" : check.optional ? "note" : "fail", textContent: `${check.passed ? "✓" : check.optional ? "–" : "✕"} ${check.label}` })),
         ),
+        el("p", { textContent: `Paid ${amountText(found.paid, unit)} · expected ${amountText(found.amount, unit)}` }),
+        ...(found.receipt ? [link("Claim receipt", `https://preprod.cardanoscan.io/token/${found.receipt}`)] : []),
         el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Holder" }), link(shorten(found.holder, 18, 10), explorerAddressUrl(found.holder), "hash")]),
         el("div", { className: "kv" }, [el("span", { className: "label", textContent: "Leaf and amount" }), el("span", { className: "mono", textContent: `#${found.index} · ${amountText(found.amount, unit)}` })]),
         el("div", { className: "kv" }, [
@@ -591,7 +598,8 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
       campaignSelect.value = overview.campaign.id;
     }
 
-    contractLink.href = explorerAddressUrl(overview.contractAddress);
+    contractLink.href = overview.outputRef ? explorerTxUrl(overview.outputRef.split("#")[0]!) : explorerAddressUrl(overview.contractAddress);
+    contractLink.textContent = overview.outputRef ? `Campaign output #${overview.outputRef.split("#")[1]}` : "View the contract";
     const myKeys = state.address ? addressKeys(state.address) : null;
     const isMine = (row: { pkh: string; skh: string }) => myKeys !== null && row.pkh === myKeys.pkh && row.skh === myKeys.skh;
     const unit = overview.campaign.rewardUnit;
@@ -625,7 +633,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
             : []),
           el("td", { className: "num mono", textContent: isV2 && totalWeight > 0n ? formatShare(weight, totalWeight) : formatShare(row.amount, total) }),
           el("td", { className: "num mono", textContent: amountText(row.amount, unit) }),
-          el("td", { className: `num ${row.claimed ? "status-claimed" : "status-open"}`, textContent: row.claimed ? "Claimed" : "Unclaimed" }),
+          el("td", { className: `num ${row.claimed ? "status-claimed" : "status-open"}`, textContent: overview.campaign.root === null ? "Awaiting root" : row.claimed ? "Claimed" : "Unclaimed" }),
         ]);
       }),
     );
@@ -643,7 +651,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
       const windowSlots = toSlot >= fromSlot ? toSlot - fromSlot + 1n : 0n;
       const totalNet = (overview.attribution.breakdown ?? []).reduce((sum, entry) => sum + (entry.eligible ? entry.net : 0n), 0n);
       const sampleWeight = sampleBreakdown.weight ?? sampleBreakdown.net;
-      const sampleSlots = sampleBreakdown.slotsHeld ?? windowSlots;
+      const sampleSlots = sampleBreakdown.slotsHeld;
       const denom = isV2 ? totalWeight : totalNet;
       const share = formatShare(sampleWeight, denom);
       computedBody.replaceChildren(
@@ -667,7 +675,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
           ]),
           el("div", { className: "kv" }, [
             el("span", { className: "label", textContent: "Slots held" }),
-            el("span", { className: "mono", textContent: `${formatBigInt(sampleSlots)} of ${formatBigInt(windowSlots)} slots` }),
+            el("span", { className: "mono", textContent: sampleSlots === undefined ? "Duration is not used by v1" : `${formatBigInt(sampleSlots)} of ${formatBigInt(windowSlots)} slots` }),
           ]),
           el("div", { className: "kv" }, [
             el("span", { className: "label", textContent: isV2 ? "Weight (LP × slots)" : "Weight (net LP)" }),
@@ -677,7 +685,7 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
             el("span", { className: "label", textContent: "Share" }),
             el("span", {
               className: "mono",
-              textContent: `${share} → ${amountText(sampleReward?.amount ?? sampleBreakdown.amount, unit)}`,
+              textContent: `${share} → ${amountText(sampleBreakdown.amount, unit)}`,
             }),
           ]),
         ]),
@@ -714,6 +722,14 @@ export function mountDashboard(app: HTMLElement, options: DashboardOptions): Das
       computedCard.hidden = true;
     }
 
+    if (overview.attribution && !computedCard.hidden) {
+      const details = el("details", {}, [el("summary", { textContent: "Attribution inputs" })]);
+      details.append(link("LP asset", `https://preprod.cardanoscan.io/token/${overview.attribution.lpUnit}`),
+        el("p", {textContent: overview.attribution.includeTransfers === false ? "Mint and burn transactions only" : "Includes outgoing transfers"}));
+      if (overview.campaignUnit) details.append(link("Campaign NFT", `https://preprod.cardanoscan.io/token/${overview.campaignUnit}`));
+      for (const hash of overview.attribution.eventHashes ?? []) details.append(link(shorten(hash), explorerTxUrl(hash)), " ");
+      computedBody.append(details);
+    }
     const quorumSigners = overview.operator.quorumSigners ?? [];
     const signerTag = (hash: string) => {
       const idx = quorumSigners.indexOf(hash);

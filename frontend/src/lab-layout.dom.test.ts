@@ -134,7 +134,7 @@ describe("scenario lab step through", () => {
     expect(card.querySelectorAll(".claim-dot")).toHaveLength(5);
     expect(card.querySelectorAll(".claim-dot.filled")).toHaveLength(1);
     expect(card.querySelector(".step-rule")!.textContent).toContain("✓ Each holder can claim once");
-    expect(card.querySelector<HTMLAnchorElement>("a.step-exact")!.href).toContain("on-chain/lib/reward_proof/campaign.ak#L113");
+    expect(card.querySelector(".step-exact")).toBeNull();
     expect(card.querySelector(".claim-dots-row .label")!.textContent).toBe("Claimed: 1 of 5 holders");
 
     const next = [...host.querySelectorAll<HTMLButtonElement>(".step-controls button")].find((b) => b.textContent === "Next")!;

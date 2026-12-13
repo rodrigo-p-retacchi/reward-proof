@@ -516,12 +516,6 @@ body.lab-mode {
   overflow-wrap: anywhere;
 }
 
-.step-exact {
-  display: inline-block;
-  margin-top: var(--s2);
-  font-size: 13px;
-}
-
 .step-rule.ok {
   background: var(--success-soft);
   color: var(--success);

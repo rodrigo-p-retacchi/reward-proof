@@ -20,6 +20,7 @@ const response = (body: unknown, ok = true) =>
 describe("parseDeployment", () => {
   it("parses bigint strings back to bigint", () => {
     const parsed = parseDeployment(valid);
+    expect(parsed.attribution.attributionVersion).toBe(1);
     expect(parsed.attribution.budget).toBe(10_000_000n);
     expect(parsed.attribution.events![0]!.mints[0]!.qty).toBe(5n);
   });
@@ -81,7 +82,7 @@ describe("parseDeployment", () => {
     });
     expect(v2.attribution.attributionVersion).toBe(2);
     expect(v2.attribution.minRewardPerLeaf).toBe(2_000_000n);
-    expect(parseDeployment(valid).attribution.attributionVersion).toBeUndefined();
+    expect(parseDeployment(valid).attribution.attributionVersion).toBe(1);
     expect(() => parseDeployment({ ...valid, attribution: { ...valid.attribution, attributionVersion: 3 } })).toThrow(
       "attribution.attributionVersion",
     );

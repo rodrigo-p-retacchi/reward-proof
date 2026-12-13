@@ -99,7 +99,7 @@ function attribution(value: unknown): AttributionManifest {
     fromSlot,
     toSlot,
     budget: bigintString(manifest.budget, "attribution.budget"),
-    ...(manifest.attributionVersion === undefined ? {} : { attributionVersion: manifest.attributionVersion }),
+    attributionVersion: manifest.attributionVersion ?? 1,
     ...(manifest.minRewardPerLeaf === undefined ? {} : { minRewardPerLeaf: bigintString(manifest.minRewardPerLeaf, "attribution.minRewardPerLeaf") }),
     ...(manifest.includeTransfers === undefined ? {} : { includeTransfers: manifest.includeTransfers }),
     ...(manifest.events === undefined ? {} : { events: events(manifest.events) }),

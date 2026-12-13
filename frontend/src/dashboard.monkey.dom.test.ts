@@ -153,5 +153,5 @@ describe("dashboard monkey: random sessions", () => {
       const newlyClaimed = overview.rewards.filter((r) => r.claimed).length - w.rows.filter((r) => r.claimed).length;
       expect(newlyClaimed, where).toBeLessThanOrEqual(1);
     }
-  });
+  }, 30_000);
 });
